@@ -927,6 +927,8 @@ enum {
 #define GUI_NVS_KEY_HOUR_SCENE "scene_hr" /* blob: the scene the hour drew and which hour */
 #define GUI_NVS_KEY_C5_TRIED "c5_tried" /* str: the kode_c5 release the C5 last took from the
                                      * service; erased once the C5 meets the minimum */
+#define GUI_NVS_KEY_C5_TAKES "c5_takes" /* u8: how many times the C5 took c5_tried; erased
+                                     * with it */
 /* The two interface settings - haptic_ui and usb_awake - are bytes in the same namespace, and their keys are spelt in
  * kgui_prefs.h. */
 
@@ -26364,8 +26366,9 @@ static void gui_c5_settled(Gui * const me)
  * @brief The radio's service answered, or its question never reached it.
  *
  * Read against the oldest kode_c5 this firmware works with and the release
- * the C5 took last (kgui/c5_tried): a release that meets the one and is not
- * the other is due, and installs from the tick (gui_c5_tick()). A question
+ * the C5 took last (kgui/c5_tried, taken kgui/c5_takes times): a release
+ * that meets the one, and is not the other taken KGUI_C5UP_TAKES times, is
+ * due, and installs from the tick (gui_c5_tick()). A question
  * that never reached the service goes out again after
  * KGUI_OSREL_BOOT_AGAIN_MS; anything else ends the update for this boot.
  *
@@ -26376,6 +26379,7 @@ static void gui_c5_settled(Gui * const me)
 static void gui_c5_heard(Gui * const me, const kgui_c5up_reply_t *reply)
 {
     char              tried[KGUI_OSREL_VERSION_MAX];
+    uint8_t           takes = 0U;
     kgui_c5up_rule_t  rule;
     kgui_osrel_t      rel;
     kgui_c5up_why_t   why = KGUI_C5UP_WHY_UNREAD;
@@ -26386,8 +26390,13 @@ static void gui_c5_heard(Gui * const me, const kgui_c5up_reply_t *reply)
     {
         tried[0] = '\0';
     }
+    if ( khal_nvs_get_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES, &takes) != KODE_OK )
+    {
+        takes = 0U;
+    }
     rule.min      = KDRV_C5_RELEASE_MIN;
     rule.tried    = tried;
+    rule.takes    = takes;
     rule.plain_ok = gui_c5_plain();
     rule.asks     = me->c5_asks;
     (void)memset(&rel, 0, sizeof(rel));
@@ -26559,7 +26568,8 @@ static void gui_c5_tried_forget(Gui * const me)
     {
         /* Nothing was kept. */
     }
-    else if ( khal_nvs_erase(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED) == KODE_OK )
+    else if ( (khal_nvs_erase(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED) == KODE_OK)
+              && (khal_nvs_erase(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES) == KODE_OK) )
     {
         KLOG_N(TAG, "radio: the C5 meets %s; kode_c5 %s, the release it took, is forgotten",
                KDRV_C5_RELEASE_MIN, tried);
@@ -26702,10 +26712,11 @@ static void gui_c5_progress(Gui * const me, AppProgressEvt const * const p)
  * @brief The radio's write ended.
  *
  * Only the update this AO asked for and AO_Radio reported. Written and
- * activated, the release is kept (kgui/c5_tried) before AO_Radio restarts
- * the board: if the C5 still reads older after it, the board does not take
- * the same release again. A failure leaves the C5 on the image it had, and
- * the next boot asks again.
+ * activated, the release is kept (kgui/c5_tried), with how many times the
+ * C5 took it (kgui/c5_takes), before AO_Radio restarts the board. A restart
+ * inside the C5's window brings back the image it had: the board takes the
+ * same release again, KGUI_C5UP_TAKES times at most. A failure leaves the C5
+ * on the image it had, and the next boot asks again.
  *
  * @param me   The AO.
  * @param done APP_FLASH_DONE_SIG; false for APP_FLASH_FAIL_SIG.
@@ -26719,14 +26730,29 @@ static void gui_c5_end(Gui * const me, bool done)
     }
     if ( done )
     {
-        if ( khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED, me->c5->rel.version)
+        char    tried[KGUI_OSREL_VERSION_MAX];
+        uint8_t takes = 0U;
+
+        if ( khal_nvs_get_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED, tried, sizeof(tried))
              != KODE_OK )
+        {
+            tried[0] = '\0';
+        }
+        if ( khal_nvs_get_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES, &takes) != KODE_OK )
+        {
+            takes = 0U;
+        }
+        takes = kgui_c5up_took(tried, takes, me->c5->rel.version);
+        /* The count first: a cut between the two writes costs one take more, never a release. */
+        if ( (khal_nvs_set_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES, takes) != KODE_OK)
+             || (khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED, me->c5->rel.version)
+                 != KODE_OK) )
         {
             KLOG_W(TAG, "radio: kode_c5 %s could not be kept as the release taken",
                    me->c5->rel.version);
         }
-        KLOG_N(TAG, "radio: the C5 took kode_c5 %s; AO_Radio restarts the board",
-               me->c5->rel.version);
+        KLOG_N(TAG, "radio: the C5 took kode_c5 %s, take %u of %u; AO_Radio restarts the board",
+               me->c5->rel.version, (unsigned)takes, (unsigned)KGUI_C5UP_TAKES);
     }
     else
     {

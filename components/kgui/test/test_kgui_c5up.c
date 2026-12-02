@@ -68,6 +68,7 @@ static kgui_c5up_rule_t rule_first(void)
 
     rule.min      = MIN;
     rule.tried    = "";
+    rule.takes    = 0U;
     rule.plain_ok = false;
     rule.asks     = 1U;
     return rule;
@@ -154,7 +155,27 @@ void test_answer_a_release_older_than_the_minimum_is_not_installed(void)
     TEST_ASSERT_EQUAL_STRING("", rel.version);
 }
 
-void test_answer_the_release_taken_already_is_not_installed_again(void)
+void test_answer_a_release_taken_fewer_times_than_the_most_is_due_again(void)
+{
+    kgui_c5up_reply_t const r    = reply_ok(ANSWER_013);
+    kgui_c5up_rule_t        rule = rule_first();
+    kgui_osrel_t            rel;
+    kgui_c5up_why_t         why  = KGUI_C5UP_WHY_UNREAD;
+
+    /* A restart inside the C5's window brings back the image it had: the
+     * release it took reads older, and is taken again. */
+    rule.tried = "0.1.3";
+    for ( uint8_t takes = 1U; KGUI_C5UP_TAKES > takes; ++takes )
+    {
+        rule.takes = takes;
+        (void)memset(&rel, 0, sizeof(rel));
+        TEST_ASSERT_EQUAL(KGUI_C5UP_DUE, kgui_c5up_answer(&r, &rule, &rel, &why));
+        TEST_ASSERT_EQUAL(KGUI_C5UP_WHY_RELEASE, why);
+        TEST_ASSERT_EQUAL_STRING("0.1.3", rel.version);
+    }
+}
+
+void test_answer_the_release_taken_the_most_times_is_not_installed_again(void)
 {
     kgui_c5up_reply_t const r    = reply_ok(ANSWER_013);
     kgui_c5up_rule_t        rule = rule_first();
@@ -162,6 +183,7 @@ void test_answer_the_release_taken_already_is_not_installed_again(void)
     kgui_c5up_why_t         why  = KGUI_C5UP_WHY_RELEASE;
 
     rule.tried = "0.1.3";
+    rule.takes = KGUI_C5UP_TAKES;
     TEST_ASSERT_EQUAL(KGUI_C5UP_NONE, kgui_c5up_answer(&r, &rule, &rel, &why));
     TEST_ASSERT_EQUAL(KGUI_C5UP_WHY_TRIED, why);
     /* Another release than the one taken is a new try. */
@@ -169,6 +191,17 @@ void test_answer_the_release_taken_already_is_not_installed_again(void)
     TEST_ASSERT_EQUAL(KGUI_C5UP_DUE, kgui_c5up_answer(&r, &rule, &rel, &why));
     rule.tried = NULL;
     TEST_ASSERT_EQUAL(KGUI_C5UP_DUE, kgui_c5up_answer(&r, &rule, &rel, &why));
+}
+
+void test_took_counts_the_takes_of_one_release(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1U, kgui_c5up_took(NULL, 0U, "0.1.4"));
+    TEST_ASSERT_EQUAL_UINT8(1U, kgui_c5up_took("", 0U, "0.1.4"));
+    TEST_ASSERT_EQUAL_UINT8(2U, kgui_c5up_took("0.1.4", 1U, "0.1.4"));
+    TEST_ASSERT_EQUAL_UINT8(3U, kgui_c5up_took("0.1.4", 2U, "0.1.4"));
+    /* Another release starts its own count. */
+    TEST_ASSERT_EQUAL_UINT8(1U, kgui_c5up_took("0.1.3", 2U, "0.1.4"));
+    TEST_ASSERT_EQUAL_UINT8(UINT8_MAX, kgui_c5up_took("0.1.4", UINT8_MAX, "0.1.4"));
 }
 
 void test_answer_404_is_no_release(void)
@@ -294,7 +327,9 @@ int main(void)
     RUN_TEST(test_answer_a_release_that_meets_the_minimum_is_due);
     RUN_TEST(test_answer_the_minimum_itself_is_due);
     RUN_TEST(test_answer_a_release_older_than_the_minimum_is_not_installed);
-    RUN_TEST(test_answer_the_release_taken_already_is_not_installed_again);
+    RUN_TEST(test_answer_a_release_taken_fewer_times_than_the_most_is_due_again);
+    RUN_TEST(test_answer_the_release_taken_the_most_times_is_not_installed_again);
+    RUN_TEST(test_took_counts_the_takes_of_one_release);
     RUN_TEST(test_answer_404_is_no_release);
     RUN_TEST(test_answer_that_does_not_read_installs_nothing);
     RUN_TEST(test_answer_a_plain_link_only_from_a_plain_service);

@@ -52,7 +52,8 @@ static kgui_c5up_stage_t c5up_release(const kgui_c5up_reply_t *reply, const kgui
          * leave the C5 too old, and the board would ask again at every boot. */
         *why = KGUI_C5UP_WHY_TOO_OLD;
     }
-    else if ( (NULL != rule->tried) && (strcmp(rule->tried, got.version) == 0) )
+    else if ( (NULL != rule->tried) && (strcmp(rule->tried, got.version) == 0)
+              && (KGUI_C5UP_TAKES <= rule->takes) )
     {
         *why = KGUI_C5UP_WHY_TRIED;
     }
@@ -63,6 +64,21 @@ static kgui_c5up_stage_t c5up_release(const kgui_c5up_reply_t *reply, const kgui
         if ( NULL != rel )
         {
             *rel = got;
+        }
+    }
+    return next;
+}
+
+uint8_t kgui_c5up_took(const char *tried, uint8_t takes, const char *taken)
+{
+    uint8_t next = 1U;
+
+    if ( (NULL != tried) && (NULL != taken) && (strcmp(tried, taken) == 0) )
+    {
+        next = takes;
+        if ( UINT8_MAX > takes )
+        {
+            next = takes + 1U;
         }
     }
     return next;
