@@ -26,6 +26,7 @@ extern "C" {
 #define KGUI_C5UP_QUERY        "?kodeos="  /**< What joins the service's link and the running kodeOS's version. */
 #define KGUI_C5UP_STARTS       3U          /**< The most times a boot asks AO_Radio for the update when no report comes back. */
 #define KGUI_C5UP_REPORT_MS    15000U      /**< How long a start waits for AO_Radio's first report before it counts as refused, in milliseconds. */
+#define KGUI_C5UP_TAKES        3U          /**< The most times the C5 takes one release: a restart inside its window brings back the image it had. */
 
 /** @brief Where the radio's update stands: one per boot. */
 typedef enum {
@@ -44,7 +45,7 @@ typedef enum {
     KGUI_C5UP_WHY_NO_RELEASE,  /**< 404: the service has none for this kodeOS. */
     KGUI_C5UP_WHY_UNREAD,      /**< Another status, a body cut short, or one that did not read. */
     KGUI_C5UP_WHY_TOO_OLD,     /**< The release named is older than the minimum. */
-    KGUI_C5UP_WHY_TRIED,       /**< The C5 took that release already and still reads older. */
+    KGUI_C5UP_WHY_TRIED,       /**< The C5 took that release KGUI_C5UP_TAKES times and still reads older. */
     KGUI_C5UP_WHY_UNREACHED,   /**< The question did not reach the service: it is asked again. */
     KGUI_C5UP_WHY_GAVE_UP      /**< It did not reach it in KGUI_OSREL_BOOT_ASKS tries. */
 } kgui_c5up_why_t;
@@ -62,6 +63,7 @@ typedef struct {
 typedef struct {
     const char *min;       /**< The oldest kode_c5 this firmware works with (KDRV_C5_RELEASE_MIN). */
     const char *tried;     /**< The release the C5 took last (kgui/c5_tried); "" or NULL for none. */
+    uint8_t     takes;     /**< How many times the C5 took @c tried (kgui/c5_takes); 0 for none. */
     bool        plain_ok;  /**< Take an `http://` link: only when the service itself is asked so, on a bench. */
     uint8_t     asks;      /**< How many times the question has gone out this boot, this one included. */
 } kgui_c5up_rule_t;
@@ -93,9 +95,10 @@ bool kgui_c5up_may_ask(kgui_c5up_stage_t stage, bool linked, bool busy);
  * @brief Read the service's answer.
  *
  * A 200 that reads (kgui_osrel_parse()) and names a release that meets
- * @c rule->min and is not @c rule->tried is due. A 404 and anything else
- * that reached the service end the boot's update; a question that did not
- * reach it is asked again while fewer than KGUI_OSREL_BOOT_ASKS went out.
+ * @c rule->min, and is not @c rule->tried taken KGUI_C5UP_TAKES times, is
+ * due. A 404 and anything else that reached the service end the boot's
+ * update; a question that did not reach it is asked again while fewer than
+ * KGUI_OSREL_BOOT_ASKS went out.
  *
  * @param reply The answer; NULL reads as one that never reached the service.
  * @param rule  What it is read against; NULL refuses every release.
@@ -105,6 +108,19 @@ bool kgui_c5up_may_ask(kgui_c5up_stage_t stage, bool linked, bool busy);
  */
 kgui_c5up_stage_t kgui_c5up_answer(const kgui_c5up_reply_t *reply, const kgui_c5up_rule_t *rule,
                                    kgui_osrel_t *rel, kgui_c5up_why_t *why);
+
+/**
+ * @brief The takes of a release, once the C5 took @p taken.
+ *
+ * The same release as @p tried counts one more, and stays at UINT8_MAX;
+ * another release starts its own count at one.
+ *
+ * @param tried The release the C5 took before; "" or NULL for none.
+ * @param takes How many times it took @p tried.
+ * @param taken The release it took now.
+ * @return The takes to keep beside @p taken.
+ */
+uint8_t kgui_c5up_took(const char *tried, uint8_t takes, const char *taken);
 
 /**
  * @brief Whether the update may start now.
