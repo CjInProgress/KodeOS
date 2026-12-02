@@ -26743,9 +26743,10 @@ static void gui_c5_end(Gui * const me, bool done)
             takes = 0U;
         }
         takes = kgui_c5up_took(tried, takes, me->c5->rel.version);
-        if ( (khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED, me->c5->rel.version)
-              != KODE_OK)
-             || (khal_nvs_set_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES, takes) != KODE_OK) )
+        /* The count first: a cut between the two writes costs one take more, never a release. */
+        if ( (khal_nvs_set_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TAKES, takes) != KODE_OK)
+             || (khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_C5_TRIED, me->c5->rel.version)
+                 != KODE_OK) )
         {
             KLOG_W(TAG, "radio: kode_c5 %s could not be kept as the release taken",
                    me->c5->rel.version);
