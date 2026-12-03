@@ -1272,15 +1272,6 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_APPS_URL  "https://apps.kode.diy"
 
 /**
- * @brief The image the About sheet's Update writes into kodeOS's own slot.
- *
- * kodeOS itself, and never an app: the launcher leaves a file of this name
- * out of its list on either medium (gui_entry_is_app()), and About offers it
- * as the update it is when the card carries it (gui_os_image_on_card()).
- */
-#define GUI_OS_IMAGE  "kodeos.bin"
-
-/**
  * @brief Where kodeOS asks which of its versions is the latest.
  *
  * Empty in a build that asks nobody: About's row then offers the card's
@@ -1327,16 +1318,6 @@ typedef struct {
 _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
                 + KGUI_OSREL_VERSION_MAX) <= KODE_NET_URL_MAX,
                "the radio's question, with a release's version, must fit an HTTP ask");
-
-/**
- * @brief The ESP32-C5's own firmware, by the name the internal FAT of a
- *        board made with kodeOS v0.1.1 or earlier carries it.
- *
- * The radio coprocessor's image (`install dst=c5` writes it), never an app:
- * the launcher leaves a file of this name out of its list on either medium
- * (gui_entry_is_app()).
- */
-#define GUI_C5_IMAGE  "c5_slave.bin"
 
 /** @brief How long Kody takes to slide off the empty launcher, and back on:
  *  ease-in on the way down, ease-out on the way up (gui_empty_slide()). */
@@ -1514,6 +1495,7 @@ typedef enum {
 #define GUI_TAG_TIME_DAY      93U   /* Time: the day, stepped               */
 #define GUI_TAG_TIME_MONTH    94U   /* Time: the month, stepped             */
 #define GUI_TAG_TIME_YEAR     95U   /* Time: the year, stepped              */
+#define GUI_TAG_TIME_AUTO     96U   /* Time: set automatically, a switch    */
 #define GUI_TIME_VALUE_MAX    12U   /* the words under a row of Time        */
 #define GUI_TIME_NOON         12    /* the hour a clock never told starts from */
 #define GUI_US_PER_S          1000000ULL /* microseconds in a second        */
@@ -1657,7 +1639,7 @@ static const GuiListPage s_list_pages[] = {
 
 /**
  * @brief The sequence numbers this AO puts on its requests of `vol`, of
- *        `off_after`, of `chan` and of `haptic`.
+ *        `off_after`, of `chan`, of `haptic` and of `time_auto`.
  *
  * The console numbers its own from 1 and only takes the answer to the one in
  * flight; the top bit keeps these out of its way, and says in the answer
@@ -1672,6 +1654,9 @@ static const GuiListPage s_list_pages[] = {
 #define GUI_HAPTIC_KEY     "haptic"      /**< The scale on the buzzes apps ask for, AO_Haptic's setting. */
 #define GUI_HAPTIC_SEQ_SET 0x80000006U   /**< Set that scale and keep it. */
 #define GUI_VIB_SCALE_UNSENT 0xFFU       /**< No scale has been asked of AO_Haptic this boot: above every scale. */
+#define GUI_TIME_AUTO_KEY  "time_auto"   /**< Whether a time server sets the clock, AO_Net's setting. */
+#define GUI_TIME_AUTO_SEQ_READ 0x80000007U /**< Ask whether a time server sets the clock. */
+#define GUI_TIME_AUTO_SEQ_SET  0x80000008U /**< Switch it and keep it. */
 #define GUI_ZONE_SEQ_BASE  0x80000100U   /**< kgui's own `zone` requests start here: the top half, which the console's counter never reaches. */
 #define GUI_ZONE_SEQ_MASK  0x0000FFFFU   /**< How far they count before they wrap. */
 
@@ -1825,6 +1810,8 @@ typedef struct {
     char     display[KODE_APP_DISPLAY_MAX];
     char     category[KODE_APP_CATEGORY_MAX];
     char     project[32];   /**< For the exact install match. */
+    char     version[KGUI_OSREL_VERSION_MAX]; /**< The image's version: About's choice among the card's kodeOS images. */
+    uint8_t  image;         /**< kgui_osrel_image_t, what the image says it is; an app until its manifest answers. */
     bool     asked;         /**< A question is out, or was answered. */
     bool     retry;         /**< The manifest was refused and is asked again (gui_meta_retry()). */
     uint8_t  tries;         /**< How many refusals this file has had since its listing. */
@@ -2217,7 +2204,7 @@ typedef struct {
      * the wait card reads it. */
     bool          rs_busy;                  /**< AO_Boot was asked and has not answered: a second request is not sent. */
     bool          rs_answered;              /**< AO_Boot said the reset did not happen: the wait card says why. */
-    bool          upd_card;                 /**< The update card is about the kodeos.bin on the SD card, not a release from the service. */
+    bool          upd_card;                 /**< The update card is about the kodeOS image on the SD card (gui_os_card_image()), not a release from the service. */
     bool          upd_user;                 /**< The update card was asked for from About, not offered at boot. */
     bool          forget_ble;               /**< The forget question is about every paired device, not a network. */
     char          forget_name[GUI_SSID_BYTES]; /**< The network the forget question names. */
@@ -2627,15 +2614,11 @@ typedef struct {
     bool      zone_migrate; /**< kgui/zone was on the store at boot: the
                              *   boot's read decides its copy
                              *   (gui_zone_migrate()). */
-    bool      time_by_hand; /**< The Time page set the clock this boot and
-                             *   nobody wrote it since: a new zone keeps the
-                             *   local time it reads (gui_time_hand_holds()). */
-    int64_t   hand_s;       /**< The UTC second the page set last. */
-    uint32_t  hand_ms;      /**< When it set it (khal_time_ms()). */
-    bool      zone_keep;    /**< The Time page asked for a zone and keeps
-                             *   zone_keep_tm across it (gui_time_keep_local()). */
-    struct tm zone_keep_tm; /**< The local time read as that zone was asked. */
-    uint32_t  zone_keep_ms; /**< When it was read (khal_time_ms()). */
+    bool      time_auto;    /**< `time_auto` as AO_Net last answered: a
+                             *   time server sets the clock, and the Time
+                             *   page hides the rows that set it by hand
+                             *   (gui_time_auto_answer()). On until the
+                             *   boot's read answers, as the setting is. */
 
     /* KODY ON THE FACE. One player for the whole boot, made in ui_build()
      * inside face_scene - NULL when it could not be, and then the face is
@@ -3425,10 +3408,9 @@ static void gui_time_follow(Gui * const me);
 static void gui_time_now(Gui const * const me, struct tm *t);
 static void gui_time_words(struct tm const *t, kgui_clock_field_t field, char *out, size_t cap);
 static void gui_time_set(Gui * const me, int64_t when);
-static void gui_time_hand_note(Gui * const me, int64_t when);
-static bool gui_time_hand_holds(Gui * const me);
+static bool gui_time_auto_send(bool set, bool on);
+static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a);
 static bool gui_time_zone_step(Gui * const me, int8_t step);
-static void gui_time_keep_local(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
 #if CONFIG_KODEOS_BLE
 static const char *gui_ble_name_shown(Gui const * const me);
@@ -3565,7 +3547,7 @@ static void gui_bat_fill(Gui * const me);
 static void gui_bat_refresh(Gui * const me);
 static void gui_about_fill(Gui * const me);
 static void gui_about_act(Gui * const me, uint16_t tag);
-static bool gui_os_image_on_card(Gui const * const me);
+static GuiEntry const *gui_os_card_image(Gui const * const me);
 static void gui_os_ask(Gui * const me, const char *why);
 static void gui_os_answer(Gui * const me, NetHttpRspEvt const * const r);
 static kgui_osrel_row_t gui_os_row(Gui const * const me);
@@ -3892,6 +3874,7 @@ static const char *gui_row_name(Gui const * const me, uint8_t row);
 static bool gui_entry_called(Gui const * const me, uint8_t i, const char *name);
 static bool file_is_installed(Gui const * const me, uint8_t i);
 static bool name_is_bin(const char *name);
+static bool gui_entry_is_image(Gui const * const me, uint8_t i);
 static bool gui_entry_is_app(Gui const * const me, uint8_t i);
 static void gui_ask_next_desc(Gui * const me);
 static void gui_ask_next_appdata(Gui * const me);
@@ -4411,11 +4394,18 @@ static void gui_dump(Gui * const me)
         }
         if ( GUI_SHEET_ABOUT == me->sheet )
         {
+            GuiEntry const * const img  = gui_os_card_image(me);
+            const char            *file = "none";
+
+            if ( NULL != img )
+            {
+                file = img->name;
+            }
             KLOG_N(TAG, "  about: c5=%s sd=%s image=%s",
                    me->c5_fw_known ? "known" : "unknown",
                    me->sd_known ? (me->sd_mounted ? "mounted" : "absent")
                                 : "asking",
-                   gui_os_image_on_card(me) ? "kodeos.bin" : "none");
+                   file);
             /* And what its Software update row says. */
             {
                 char words[KGUI_OSREL_TEXT_MAX];
@@ -10557,6 +10547,8 @@ static void gui_entry_clear(GuiEntry * const e)
     e->display[0]  = '\0';
     e->category[0] = '\0';
     e->project[0]  = '\0';
+    e->version[0]  = '\0';
+    e->image       = (uint8_t)KGUI_OSREL_IMAGE_APP;
     gui_face_forget(&e->face);
     gui_face_seed(&e->face, "", "", "", NULL);
 }
@@ -10714,7 +10706,7 @@ static void gui_ask_next_desc(Gui * const me)
 {
     for ( uint8_t i = 0U; i < me->entry_count; ++i )
     {
-        if ( !me->entries[i].asked && gui_entry_is_app(me, i) )
+        if ( !me->entries[i].asked && gui_entry_is_image(me, i) )
         {
             me->entries[i].asked = true;
             storage_desc_request(me->entries[i].name, &me->super);
@@ -10753,9 +10745,30 @@ static void gui_desc_answer(Gui * const me, GuiEntry * const e,
     }
     else
     {
+        kdrv_slot_desc_t self;
+        const char      *own = "";
+
+        if ( kdrv_running_desc(&self) == KODE_OK )
+        {
+            own = self.project;
+        }
         (void)snprintf(e->project, sizeof(e->project), "%s", r->project);
+        (void)snprintf(e->version, sizeof(e->version), "%s", r->version);
         (void)snprintf(e->display, sizeof(e->display), "%s", r->display);
         (void)snprintf(e->category, sizeof(e->category), "%s", r->category);
+        e->image = (uint8_t)kgui_osrel_image(r->project, r->chip, own);
+        if ( (uint8_t)KGUI_OSREL_IMAGE_OS == e->image )
+        {
+            KLOG_I(TAG, "files: '%s' is kodeOS %s, not an app", e->name, e->version);
+        }
+        else if ( (uint8_t)KGUI_OSREL_IMAGE_C5 == e->image )
+        {
+            KLOG_I(TAG, "files: '%s' is the radio's firmware, not an app", e->name);
+        }
+        else
+        {
+            /* An app, or a file that holds no image: a row. */
+        }
         /* The manifest's half of the face, now that it exists. A file is not
          * installed, so it has no version to report; the folder may still
          * give it one. A face a folder has answered for keeps what it wears
@@ -11157,18 +11170,35 @@ static bool name_is_bin(const char *name)
 }
 
 /**
- * @brief Whether entries[@p i] may be an app: a .bin that is not empty, and
- *        neither kodeOS's own image nor the C5's.
+ * @brief Whether entries[@p i] may hold an image: a .bin that is not empty.
  *
- * A pill is a promise to boot an app. GUI_OS_IMAGE is kodeOS: the About
- * sheet's Update writes it into kodeOS's own slot, and opening it from the
- * launcher would install the operating system as an app. GUI_C5_IMAGE is the
- * radio coprocessor's firmware, built for another chip. A file of 0 bytes
- * holds no image at all, and AO_Storage refuses its manifest with the same
- * KODE_DENIED it answers when busy, so asking would only be refused
- * GUI_DESC_TRIES times on every listing. So none of them is a row, on either
- * medium, nor a question to the manifest chain. Whether any other .bin is
- * built for this chip at all its name cannot say.
+ * A file of 0 bytes holds no image at all, and AO_Storage refuses its
+ * manifest with the same KODE_DENIED it answers when busy, so asking would
+ * only be refused GUI_DESC_TRIES times on every listing. Every other .bin is
+ * asked about, the system's own images included: their answer is what tells
+ * them from an app.
+ *
+ * @param me The AO.
+ * @param i  Index into me->entries[].
+ * @return true when the file's manifest is worth a question.
+ */
+static bool gui_entry_is_image(Gui const * const me, uint8_t i)
+{
+    return name_is_bin(me->entries[i].name) && (0U < me->entries[i].size);
+}
+
+/**
+ * @brief Whether entries[@p i] may be an app: an image that is neither
+ *        kodeOS nor the radio's firmware.
+ *
+ * A pill is a promise to boot an app. A kodeOS image is About's update
+ * (gui_os_card_image()), and opening it from the launcher would install the
+ * operating system as an app; the C5's firmware is built for another chip.
+ * The image says which it is (gui_desc_answer(), kgui_osrel_image()), never
+ * the file's name: a kodeOS under any name is no row, and a file called
+ * kodeos.bin that holds an app is one. Until its manifest answers, a file
+ * counts as an app. Whether any other image is built for this chip at all
+ * the launcher does not ask.
  *
  * @param me The AO.
  * @param i  Index into me->entries[].
@@ -11176,20 +11206,8 @@ static bool name_is_bin(const char *name)
  */
 static bool gui_entry_is_app(Gui const * const me, uint8_t i)
 {
-    /* The system's own images, by name: never a row. */
-    static const char *const SYSTEM_IMAGES[] = { GUI_OS_IMAGE, GUI_C5_IMAGE };
-    bool app = name_is_bin(me->entries[i].name) && (0U < me->entries[i].size);
-
-    for ( uint32_t k = 0U;
-         app && ((sizeof(SYSTEM_IMAGES) / sizeof(SYSTEM_IMAGES[0])) > k);
-         ++k )
-    {
-        if ( strcasecmp(me->entries[i].name, SYSTEM_IMAGES[k]) == 0 )
-        {
-            app = false;
-        }
-    }
-    return app;
+    return gui_entry_is_image(me, i)
+           && ((uint8_t)KGUI_OSREL_IMAGE_APP == me->entries[i].image);
 }
 
 /** @brief The launcher's level in the word the log and gui_info say. */
@@ -15842,7 +15860,8 @@ static void gui_write_send(Gui * const me)
             break;
         }
         case GUI_ASK_OS: {
-            appmgr_image_request((uint8_t)KFW_SRC_SD, GUI_OS_IMAGE,
+            /* The card's kodeOS gui_os_install() chose, by its file's name. */
+            appmgr_image_request((uint8_t)KFW_SRC_SD, me->ask_name,
                                  (uint8_t)KFW_TARGET_OS, false);
             break;
         }
@@ -25855,28 +25874,47 @@ static const char *gui_boot_reason_name(void)
 }
 
 /**
- * @brief Whether a kodeOS image is sitting on the card right now.
+ * @brief The kodeOS image on the card that About offers: the highest version
+ *        newer than the kodeOS that runs, among the files whose image says it
+ *        is kodeOS, whatever they are called (kgui_osrel_card_offer()).
  *
  * The launcher's own scan is the source - entries[] is already a list of
- * every .bin the media carry, kept fresh by the listing this AO asks for -
- * so the About page needs no second conversation with AO_Storage to know
- * whether its one verb has anything to act on. from_sd is what makes it the
- * CARD and not the internal volume: `install src="sd:<file>"` reads one of
- * them.
+ * every .bin the media carry, each with what its manifest said it is
+ * (gui_desc_answer()) - so the About page needs no second conversation with
+ * AO_Storage to know whether its one verb has anything to act on. from_sd is
+ * what makes it the CARD and not the internal volume: `install src="sd:<file>"`
+ * reads one of them. A copy of the kodeOS that runs, or an older one, is
+ * offered by nothing, and the update service's row shows in its place.
  *
  * @param me The AO.
- * @return true when GUI_OS_IMAGE is on the microSD.
+ * @return The file's entry; NULL when the card holds no newer kodeOS image.
  */
-static bool gui_os_image_on_card(Gui const * const me)
+static GuiEntry const *gui_os_card_image(Gui const * const me)
 {
-    bool found = false;
+    GuiEntry const  *best    = NULL;
+    kdrv_slot_desc_t self;
+    const char      *running = "";
 
-    for ( uint8_t i = 0U; (i < me->entry_count) && !found; ++i )
+    if ( kdrv_running_desc(&self) == KODE_OK )
     {
-        found = me->entries[i].from_sd
-                && (strcasecmp(me->entries[i].name, GUI_OS_IMAGE) == 0);
+        running = self.version;
     }
-    return found;
+    for ( uint8_t i = 0U; i < me->entry_count; ++i )
+    {
+        GuiEntry const * const e      = &me->entries[i];
+        const char            *best_v = NULL;
+
+        if ( NULL != best )
+        {
+            best_v = best->version;
+        }
+        if ( e->from_sd && ((uint8_t)KGUI_OSREL_IMAGE_OS == e->image)
+            && kgui_osrel_card_offer(e->version, best_v, running) )
+        {
+            best = e;
+        }
+    }
+    return best;
 }
 
 /**
@@ -26078,7 +26116,7 @@ static kgui_osrel_row_t gui_os_row(Gui const * const me)
     kgui_osrel_view_t view;
 
     view.service = gui_os_service();
-    view.card    = gui_os_image_on_card(me);
+    view.card    = (NULL != gui_os_card_image(me));
     view.linked  = me->wifi_linked;
     view.power   = kgui_osrel_power_ok(me->soc, me->vbus);
     view.check   = (kgui_osrel_check_t)me->os_check;
@@ -26094,15 +26132,16 @@ static kgui_osrel_row_t gui_os_row(Gui const * const me)
  * says. The card rises first, at 0 %, about no row and wearing the k, and
  * the image is asked for once it has (gui_write_ask()): AO_AppMgr's reports
  * then fill it. The name the card wears is kodeOS and the version when it is
- * known: the release the service named, and plain kodeOS for the card's image.
+ * known: the release the service named, or the version the card's image says.
  *
  * @param me   The AO.
- * @param from GUI_ASK_OS for the card's kodeos.bin, GUI_ASK_OS_NET for the
- *             release the service named.
+ * @param from GUI_ASK_OS for the card's kodeOS image (gui_os_card_image()),
+ *             GUI_ASK_OS_NET for the release the service named.
  */
 static void gui_os_install(Gui * const me, GuiAsk from)
 {
-    char version[KGUI_OSREL_VERSION_MAX];
+    char        version[KGUI_OSREL_VERSION_MAX];
+    const char *file = "";
 
     me->write_what = (uint8_t)KWRITE_OS;
     me->write_pct  = 0U;
@@ -26114,9 +26153,19 @@ static void gui_os_install(Gui * const me, GuiAsk from)
     {
         kgui_dtext_version(gui_os_version(me), version, sizeof(version));
     }
+    else
+    {
+        GuiEntry const * const img = gui_os_card_image(me);
+
+        if ( NULL != img )
+        {
+            kgui_dtext_version(img->version, version, sizeof(version));
+            file = img->name;
+        }
+    }
     kgui_osrel_card_title(version, me->write_name, sizeof(me->write_name));
     me->os_named = true;
-    gui_write_ask(me, from, "");
+    gui_write_ask(me, from, file);
     gui_sheet_open_kind(me, GUI_SHEET_OPENING);
 }
 
@@ -27696,7 +27745,7 @@ static bool gui_update_boot_card(Gui const * const me)
 /**
  * @brief What the card's Update can do now.
  *
- * The kodeos.bin on the SD card needs no network and, as About's row always
+ * The kodeOS image on the SD card needs no network and, as About's row always
  * did, no charge: it installs.
  *
  * @param me The AO.
@@ -27717,7 +27766,8 @@ static kgui_osrel_card_t gui_update_card(Gui const * const me)
  * @brief Write the update card: kodeOS and the version, what is the matter,
  *        and the pair Later and Update.
  *
- * On the system screen's frame. Update is the yellow pill while it can
+ * The version is the release the service named, or the one the card's
+ * image says (gui_os_card_image()). On the system screen's frame. Update is the yellow pill while it can
  * install, and the same pill at the muted opacity, with the reason in the
  * body, while there is no network or not the charge (rule 6). Writing the
  * card spends the boot's offer: it comes back at the next boot.
@@ -27744,6 +27794,16 @@ static void gui_update_fill(Gui * const me)
     if ( !me->upd_card )
     {
         kgui_dtext_version(gui_os_version(me), version, sizeof(version));
+    }
+    else
+    {
+        /* The card may carry several: say which one Update writes. */
+        GuiEntry const * const img = gui_os_card_image(me);
+
+        if ( NULL != img )
+        {
+            kgui_dtext_version(img->version, version, sizeof(version));
+        }
     }
     kgui_osrel_card_title(version, title, sizeof(title));
     kgui_osrel_card_body(card, body, sizeof(body));
@@ -27945,26 +28005,41 @@ static const GuiTimeRow s_time_rows[] = {
 #define GUI_TIME_ROWS  (sizeof(s_time_rows) / sizeof(s_time_rows[0]))
 
 /**
- * @brief The Time page: the zone, the hour and the minute, the day, the
- *        month and the year, each changing where it stands.
+ * @brief The Time page: whether a time server sets the clock, the zone, the
+ *        hour and the minute, the day, the month and the year, each changing
+ *        where it stands.
  *
- * A tap, the top button or right is one more, left is one less
- * (gui_time_act()). The zone comes first because it decides what the other
- * five read, and it is all a board on Wi-Fi needs. The same page opens from
- * Settings and from the face's yellow pill.
+ * The switch is AO_Net's `time_auto`, in a build that has it. The five rows
+ * show whichever way it stands; one pressed while it is on turns it off
+ * first, since the network's next answer would undo the row's work
+ * (gui_time_act()). A tap, the top button or right is one more, left is one
+ * less. The zone comes before the five because it decides what they read.
+ * The same page opens from Settings and from the face's yellow pill.
  *
  * @param me The AO.
  */
 static void gui_time_fill(Gui * const me)
 {
-    struct tm t;
-    char      line[GUI_TIME_VALUE_MAX];
+    bool const auto_row = (kode_config_find(GUI_TIME_AUTO_KEY) != NULL);
+    struct tm  t;
+    char       line[GUI_TIME_VALUE_MAX];
 
     gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Time", "");
     me->time_shown = gui_time_minute(me);
-    gui_time_now(me, &t);
+    if ( auto_row )
+    {
+        const char *how = "By hand";
+
+        if ( me->time_auto )
+        {
+            how = "From the network";
+        }
+        gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Set automatically", how,
+                       me->time_auto, true, &kui_glyph_wifi_30);
+    }
     gui_screen_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
                    kgui_clock_zone_label(me->zone), false, false, &kui_glyph_clock_30);
+    gui_time_now(me, &t);
     for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
     {
         gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
@@ -28098,9 +28173,9 @@ static uint32_t gui_time_minute(Gui const * const me)
  * (gui_face_time_paint()), and it does nothing until the minute the rows
  * read differs from the clock's: the minute rolling over, a `time set`, a
  * time server's answer, a new zone or the clock becoming unknown. Under the
- * Time page the five values are rewritten in place; under the rail the Time
- * row's value is. Never rebuilt, so a finger on a row and the ring stay
- * where they are.
+ * Time page the five values are rewritten in place, those it shows; under the
+ * rail the Time row's value is. Never rebuilt, so a finger on a row and the
+ * ring stay where they are.
  *
  * @param me The AO.
  */
@@ -28134,11 +28209,14 @@ static void gui_time_follow(Gui * const me)
 /**
  * @brief Step one row of the Time page and set the clock with it.
  *
- * The zone is AO_Boot's to change (gui_time_zone_step()); every other row
- * steps its part of the local time where it stands (kgui_clock_step_to())
- * and sets the clock to it. Like the Screen rows, a press clicks after the
- * change, and one that changes nothing - a year at either end, a time the
- * clock would not count as known, a zone AO_Boot is not asked for - thuds.
+ * The switch is AO_Net's to change, and the page fills again on its answer
+ * (gui_time_auto_answer()); the zone is AO_Boot's (gui_time_zone_step());
+ * every other row steps its part of the local time where it stands
+ * (kgui_clock_step_to()) and sets the clock to it, asking AO_Net first to
+ * stop setting it while `time_auto` is on. Like the Screen rows, a press
+ * clicks after the change, and one that changes nothing - a year at either
+ * end, a time the clock would not count as known, a setting its owner is not
+ * asked for - thuds.
  *
  * @param me   The AO.
  * @param tag  The row.
@@ -28150,6 +28228,19 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
     int64_t   when = 0;
     size_t    i    = 0U;
 
+    if ( (uint16_t)GUI_TAG_TIME_AUTO == tag )
+    {
+        if ( gui_time_auto_send(true, !me->time_auto) )
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        }
+        else
+        {
+            KLOG_W(TAG, "time: AO_Net is busy; time_auto is not asked");
+            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        }
+        return;
+    }
     if ( (uint16_t)GUI_TAG_TIME_ZONE == tag )
     {
         if ( gui_time_zone_step(me, step) )
@@ -28178,6 +28269,15 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
         (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
         return;
     }
+    /* The network's next answer would undo a time set while it sets it. */
+    if ( me->time_auto && (kode_config_find(GUI_TIME_AUTO_KEY) != NULL)
+         && !gui_time_auto_send(true, false) )
+    {
+        KLOG_W(TAG, "time: AO_Net is busy; time_auto is not turned off, so %s stays",
+               s_time_rows[i].name);
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        return;
+    }
     gui_time_set(me, when);
     (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
     gui_sheet_refill(me);
@@ -28188,7 +28288,7 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
  *
  * The clock is told a person set it (kdrv_clocks_wall_note_set()). A board
  * with no zone chosen stores the one the page shows: whoever sets the time
- * by hand sets it in that zone, which is the page's first row, so the face
+ * by hand sets it in that zone, which is the row above the five, so the face
  * asks nothing more.
  *
  * @param me   The AO.
@@ -28198,7 +28298,6 @@ static void gui_time_set(Gui * const me, int64_t when)
 {
     khal_time_wall_set((uint64_t)when * GUI_US_PER_S);
     kdrv_clocks_wall_note_set();
-    gui_time_hand_note(me, when);
     if ( me->zone_heard && (!me->zone_stored) )
     {
         KLOG_N(TAG, "time: set by hand in %s, which is now chosen",
@@ -28210,59 +28309,11 @@ static void gui_time_set(Gui * const me, int64_t when)
 }
 
 /**
- * @brief Note the second the Time page set the clock to, and when.
- *
- * @param me   The AO.
- * @param when The UTC second set.
- */
-static void gui_time_hand_note(Gui * const me, int64_t when)
-{
-    me->time_by_hand = true;
-    me->hand_s       = when;
-    me->hand_ms      = khal_time_ms();
-}
-
-/**
- * @brief Whether the clock is still the one the Time page set this boot.
- *
- * It is while it has run on from the second the page set, give or take a
- * second (kgui_clock_hand_holds()), and the clock's own note still says a
- * person set it. A `time set` from the console or the Kode channel, or a time
- * server, that wrote it since makes it theirs: the page forgets it set it,
- * and a change of zone moves the hour the clock reads instead of keeping it.
- *
- * @param me The AO.
- * @return true while the clock is the page's.
- */
-static bool gui_time_hand_holds(Gui * const me)
-{
-    bool holds = false;
-
-    if ( me->time_by_hand && (KDRV_CLOCKS_WALL_SET == kdrv_clocks_wall_source()) )
-    {
-        uint32_t const since_ms = khal_time_ms() - me->hand_ms;
-
-        holds = kgui_clock_hand_holds(me->hand_s, since_ms, khal_time_wall_us());
-    }
-    if ( me->time_by_hand && (!holds) )
-    {
-        KLOG_D(TAG, "time: written elsewhere since the Time page set it");
-    }
-    me->time_by_hand = holds;
-    return holds;
-}
-
-/**
  * @brief Step the Time zone row: ask AO_Boot for the next zone of the table.
  *
- * The answer repaints the row (gui_zone_take()). A clock this page set by
- * hand, that nobody wrote since (gui_time_hand_holds()), keeps the local
- * time it reads across the change: the reading is taken now and put back
- * once the new zone is in force (gui_time_keep_local()). Every step of zone
- * is then a set of the clock, as the hour's own row is: AO_Scheduler hears
- * it, and a step west of an hour or more makes it forget the minutes it ran
- * (`the clock was set back N minutes`). A clock a time server, the console or
- * an earlier boot set keeps its UTC, and the new zone moves the hour it reads.
+ * The answer repaints the row (gui_zone_take()). What the clock reads across
+ * the change is AO_Boot's: a time a person set keeps its hour, a time
+ * server's keeps its second and the hour moves.
  *
  * @param me   The AO.
  * @param step Left is to the west; a tap and right are to the east.
@@ -28270,53 +28321,65 @@ static bool gui_time_hand_holds(Gui * const me)
  */
 static bool gui_time_zone_step(Gui * const me, int8_t step)
 {
-    uint8_t const at = kgui_clock_zone_step(me->zone, step);
-    bool          asked;
-
-    me->zone_keep = false;
-    if ( gui_time_hand_holds(me) )
-    {
-        me->zone_keep    = gui_local_tm(me, &me->zone_keep_tm);
-        me->zone_keep_ms = khal_time_ms();
-    }
-    asked = gui_zone_ask(me, kgui_clock_zone_tz(at));
-    if ( !asked )
-    {
-        /* No answer comes: nothing is kept across a zone that never changes,
-         * nor across the next answer, which may be anybody's. */
-        me->zone_keep = false;
-    }
-    return asked;
+    return gui_zone_ask(me, kgui_clock_zone_tz(kgui_clock_zone_step(me->zone, step)));
 }
 
 /**
- * @brief Put back the local time the Time page read before its zone changed.
+ * @brief Ask AO_Net for `time_auto`: read it, or switch and keep it.
  *
- * Called with the new zone in force (AO_Boot applies it before it answers):
- * the same local reading, later by however long the answer took, becomes the
- * clock's UTC.
+ * The volume's door (gui_vol_send()): the owner applies and stores a set,
+ * and either way answers with the value in force (gui_time_auto_answer()).
+ *
+ * @param set true to set @p on; false to only read.
+ * @param on  The value to set.
+ * @return true when the request is posted.
+ */
+static bool gui_time_auto_send(bool set, bool on)
+{
+    KodeConfigReqEvt * const e = Q_NEW_X(KodeConfigReqEvt, 1U, CONFIG_REQ_SIG);
+
+    if ( NULL == e )
+    {
+        return false;
+    }
+    e->seq = GUI_TIME_AUTO_SEQ_READ;
+    if ( set )
+    {
+        e->seq = GUI_TIME_AUTO_SEQ_SET;
+    }
+    e->set = set;
+    (void)snprintf(e->key, sizeof(e->key), "%s", GUI_TIME_AUTO_KEY);
+    e->i    = 0;
+    e->b    = on;
+    e->e    = 0U;
+    e->s[0] = '\0';
+    return kode_config_post(e, &l_gui.super);
+}
+
+/**
+ * @brief Take `time_auto` from an answer on the bus, whoever asked: this AO,
+ *        or the console's `config key="time_auto"`.
+ *
+ * A value that changed fills the Time page again, when it is open: the rows
+ * that set the clock by hand come or go with it.
  *
  * @param me The AO.
+ * @param a  The answer.
  */
-static void gui_time_keep_local(Gui * const me)
+static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a)
 {
-    uint32_t const later_s = (khal_time_ms() - me->zone_keep_ms) / GUI_MS_PER_S;
-    int64_t        when    = 0;
+    if ( (strcmp(a->key, GUI_TIME_AUTO_KEY) == 0) && ((uint8_t)KODE_OK == a->status) )
+    {
+        bool const on = (strcmp(a->value, "on") == 0);
 
-    me->zone_keep = false;
-    if ( !gui_time_hand_holds(me) )
-    {
-        /* Written elsewhere while AO_Boot answered: that time stands. */
-        return;
-    }
-    if ( kgui_clock_utc_of(&me->zone_keep_tm, later_s, &when) )
-    {
-        KLOG_N(TAG, "time: %02d:%02d set by hand, kept in %s",
-               me->zone_keep_tm.tm_hour, me->zone_keep_tm.tm_min,
-               kgui_clock_zone_label(me->zone));
-        khal_time_wall_set((uint64_t)when * GUI_US_PER_S);
-        kdrv_clocks_wall_note_set();
-        gui_time_hand_note(me, when);
+        if ( on != me->time_auto )
+        {
+            me->time_auto = on;
+            if ( GUI_SHEET_TIME == me->sheet )
+            {
+                gui_sheet_refill(me);
+            }
+        }
     }
 }
 
@@ -28526,7 +28589,7 @@ static void gui_about_fill(Gui * const me)
  * @brief The top button on one About row.
  *
  * Three rows answer it: Technical shows or hides its rows, Software update
- * raises the update card for the card's kodeos.bin or the release the update
+ * raises the update card for the card's kodeOS image or the release the update
  * service named (or asks that service again when there is nothing to
  * install), and Factory reset raises its question.
  *
@@ -28570,7 +28633,7 @@ static void gui_about_act(Gui * const me, uint16_t tag)
     me->upd_user = true;
     if ( me->upd_card )
     {
-        KLOG_I(TAG, "update? asked: the card's kodeos.bin");
+        KLOG_I(TAG, "update? asked: the card's kodeOS image");
     }
     else
     {
@@ -33898,8 +33961,6 @@ static void gui_zone_answer(Gui * const me, KodeConfigAnsEvt const * const a)
  * is the hour Kody's scene is picked by (the face's tick wakes him in the new
  * hour's scene, gui_face_kody_tick()); the Time page's zone row in place,
  * whose other rows follow the clock on the page's tick (gui_time_follow()).
- * A zone the Time page asked for over a clock it set by hand first puts that
- * local time back (gui_time_keep_local()).
  *
  * @param me The AO.
  * @param a  The answer to a `zone` request.
@@ -33921,14 +33982,6 @@ static void gui_zone_take(Gui * const me, KodeConfigAnsEvt const * const a)
     if ( me->zone_migrate )
     {
         gui_zone_migrate(me, a->stored);
-    }
-    if ( me->zone_keep )
-    {
-        if ( moved && ((uint8_t)KODE_OK == a->status) )
-        {
-            gui_time_keep_local(me);
-        }
-        me->zone_keep = false;
     }
     if ( moved )
     {
@@ -36903,6 +36956,14 @@ static QState Gui_initial(Gui * const me, void const * const par)
                            || (khal_nvs_get_u8(GUI_NVS_NAMESPACE, "tzi", &tzi) == KODE_OK);
         (void)gui_zone_ask(me, NULL);
     }
+    /* Whether a time server sets the clock, AO_Net's, for the Time page's
+     * switch: on until it answers, as the setting is, and only asked in a
+     * build that has it. */
+    me->time_auto = true;
+    if ( kode_config_find(GUI_TIME_AUTO_KEY) != NULL )
+    {
+        (void)gui_time_auto_send(false, false);
+    }
     /* The scene chosen for the face, read beside it for the second of those
      * reasons: a scene the console sets while AO_Gui waits replaces it too. NVS
      * and nothing else. */
@@ -37118,9 +37179,11 @@ static QState Gui_waiting(Gui * const me, QEvt const * const e)
             break;
         }
         case CONFIG_ANS_SIG: {
-            /* The zone AO_Boot answers, taken before the panel as the
-             * requests are (gui_zone_answer()). */
+            /* The zone AO_Boot answers and AO_Net's `time_auto`, taken before
+             * the panel as the requests are (gui_zone_answer(),
+             * gui_time_auto_answer()). */
             gui_zone_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
+            gui_time_auto_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             status = Q_HANDLED();
             break;
         }
@@ -38866,11 +38929,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
         case CONFIG_ANS_SIG: {
             /* The speaker's level and the time asleep before OFF, asked on
              * every entry into the control centre (gui_vol_ask(),
-             * gui_off_after_ask()), and the zone AO_Boot answers
-             * (gui_zone_answer()). Every other answer is let go. */
+             * gui_off_after_ask()), the zone AO_Boot answers
+             * (gui_zone_answer()) and AO_Net's `time_auto`
+             * (gui_time_auto_answer()). Every other answer is let go. */
             gui_vol_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             gui_off_after_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             gui_zone_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
+            gui_time_auto_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             status = Q_HANDLED();
             break;
         }

@@ -7,7 +7,7 @@ components/kgui/kgui_ao.c misra-c2012-10.8 6
 components/kgui/kgui_ao.c misra-c2012-11.1 6
 components/kgui/kgui_ao.c misra-c2012-11.6 6
 components/kgui/kgui_ao.c misra-c2012-12.2 2
-components/kgui/kgui_ao.c misra-c2012-17.3 7
+components/kgui/kgui_ao.c misra-c2012-17.3 5
 components/kgui/kgui_ao.c misra-c2012-17.7 12
 components/kgui/kgui_ao.c misra-c2012-21.10 1
 components/kgui/kgui_ao.c misra-c2012-8.4 2
@@ -299,7 +299,6 @@ sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-10.4 4
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-20.9 3
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-21.16 1
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-7.2 1
-sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-8.7 1
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-8.9 1
 sdk/components/kdrv/apps/src/kdrv_slot_crash.c misra-c2012-1.2 1
 sdk/components/kdrv/apps/src/kdrv_slot_crash.c misra-c2012-11.4 2

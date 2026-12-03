@@ -31,11 +31,16 @@ drops it (`ble_down`, a reset, out of range), or until Bluetooth goes away.
 Never on idle - while it is held every log line is mirrored over the air,
 which is what a session costs.
 
-Pairing is required (KODEOS_BLE_CONSOLE_PAIRING) and asks nothing: it is
-Just Works, so the first attach of a machine bonds in a few hundred
-milliseconds with no passkey and no dialog. The bond survives a reboot on
-both sides, so every later attach is silent too. See open() for the one
-thing a Mac needs that a phone does not.
+Pairing is required (KODEOS_BLE_CONSOLE_PAIRING) and takes a code
+(KODEOS_BLE_PAIRING_PASSKEY): the first attach of a machine puts six digits
+on the board's glass, and the Mac asks for them in a dialog of its own. The
+board waits BOARD_PAIR_S for them. A board that has bonded once hides from
+every other machine: Settings > Bluetooth > Pair new device, or `ble_pair`
+on the cable, shows it for five minutes. kodeOS keeps three bonds, and a
+fourth machine that pairs takes the place of the oldest. The bond survives a
+reboot on both sides, so every later attach is silent. A build with
+KODEOS_BLE_PAIRING_PASSKEY off pairs with no code and no dialog. See open()
+for the one thing a Mac needs that a phone does not.
 
 A machine that paired under a DIFFERENT build keeps its half of the bond,
 and that half is in the way: it offers a key the board cannot match and

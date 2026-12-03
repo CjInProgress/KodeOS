@@ -50,7 +50,7 @@ typedef enum {
 /** @brief What About's "Software update" row says. */
 typedef enum {
     KGUI_OSREL_ROW_NONE = 0,   /**< No card image and no service in this build. */
-    KGUI_OSREL_ROW_CARD,       /**< The card carries kodeos.bin. */
+    KGUI_OSREL_ROW_CARD,       /**< The card carries a kodeOS image. */
     KGUI_OSREL_ROW_AVAILABLE,  /**< A newer version can be installed now. */
     KGUI_OSREL_ROW_CHARGE,     /**< A newer version waits for more battery or a cable. */
     KGUI_OSREL_ROW_CURRENT,    /**< Nothing newer. */
@@ -62,7 +62,7 @@ typedef enum {
 /** @brief What the row is decided from. */
 typedef struct {
     bool               service;  /**< This build has a service to ask. */
-    bool               card;     /**< The card carries kodeos.bin. */
+    bool               card;     /**< The card carries a kodeOS image. */
     bool               linked;   /**< Wi-Fi has an address. */
     bool               power;    /**< kgui_osrel_power_ok() said yes. */
     kgui_osrel_check_t check;    /**< Where the check stands. */
@@ -97,6 +97,42 @@ bool kgui_osrel_parse(const char *json, size_t len, bool plain_ok, kgui_osrel_t 
  * @return true only when both read and @p latest is the greater.
  */
 bool kgui_osrel_newer(const char *latest, const char *running);
+
+/** @brief What an image on a medium is, by what the image itself says. */
+typedef enum {
+    KGUI_OSREL_IMAGE_APP = 0,  /**< Anything else: an app, or a file that holds no image. */
+    KGUI_OSREL_IMAGE_OS,       /**< kodeOS: an image for the P4 of the project that runs. */
+    KGUI_OSREL_IMAGE_C5        /**< The radio's firmware: an image built for the ESP32-C5. */
+} kgui_osrel_image_t;
+
+/**
+ * @brief What an image is, from its header's chip and its descriptor's project.
+ *
+ * The file's name plays no part. Any image for the ESP32-C5 is the radio's,
+ * whatever its project: the C5's builds were not always called kode_c5.
+ *
+ * @param project The project the image's descriptor names; NULL or "" when none.
+ * @param chip    The chip its header names (kapp_desc.h's KAPP_CHIP_*); 0 when none.
+ * @param own     The project of the kodeOS that runs; NULL or "" when unknown,
+ *                and then no image is kodeOS.
+ * @return The image's kind.
+ */
+kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const char *own);
+
+/**
+ * @brief Whether About offers the card's kodeOS of version @p cand, in the
+ *        place of the one of version @p best found before it.
+ *
+ * Only an image newer than the kodeOS that runs is offered, and of those the
+ * highest; of two alike the first found stays. A version that does not read
+ * is never newer (kgui_osrel_newer()).
+ *
+ * @param cand    The version of the image just found; NULL reads as "".
+ * @param best    The version of the image chosen so far; NULL when none is.
+ * @param running The version of the kodeOS that runs.
+ * @return true when @p cand is offered in @p best's place.
+ */
+bool kgui_osrel_card_offer(const char *cand, const char *best, const char *running);
 
 /**
  * @brief Whether the board has the power to start an update.
