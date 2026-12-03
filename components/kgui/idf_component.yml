@@ -25,16 +25,16 @@ dependencies:
   kodediy/kui:
     git: https://github.com/kodediy/kode-sdk.git
     path: components/kui
-    version: c7b9e8f11c0973e1ab148fe1deb9bb86ab698c3c
+    version: v0.1.6
   kodediy/kode:
     git: https://github.com/kodediy/kode-sdk.git
     path: components/kode
-    version: c7b9e8f11c0973e1ab148fe1deb9bb86ab698c3c
+    version: v0.1.6
   kodediy/kbsp:
     git: https://github.com/kodediy/kode-sdk.git
     path: components/kbsp
-    version: c7b9e8f11c0973e1ab148fe1deb9bb86ab698c3c
+    version: v0.1.6
   kodediy/kdrv:
     git: https://github.com/kodediy/kode-sdk.git
     path: components/kdrv
-    version: c7b9e8f11c0973e1ab148fe1deb9bb86ab698c3c
+    version: v0.1.6
