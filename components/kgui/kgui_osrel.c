@@ -302,29 +302,16 @@ kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const ch
     return kind;
 }
 
-bool kgui_osrel_card_prefer(const char *cand, const char *best)
+bool kgui_osrel_card_offer(const char *cand, const char *best, const char *running)
 {
-    uint16_t cand_v[KGUI_OSREL_GROUPS];
-    uint16_t best_v[KGUI_OSREL_GROUPS];
-    bool     prefer;
+    bool offer = kgui_osrel_newer(cand, running);
 
-    if ( NULL == best )
+    if ( offer && (NULL != best) )
     {
-        prefer = true;
+        /* best was offered too, so it reads: only a higher one takes its place. */
+        offer = kgui_osrel_newer(cand, best);
     }
-    else if ( (NULL == cand) || !osrel_version(cand, cand_v) )
-    {
-        prefer = false;
-    }
-    else if ( !osrel_version(best, best_v) )
-    {
-        prefer = true;
-    }
-    else
-    {
-        prefer = kgui_osrel_newer(cand, best);
-    }
-    return prefer;
+    return offer;
 }
 
 bool kgui_osrel_power_ok(uint8_t soc, bool vbus)

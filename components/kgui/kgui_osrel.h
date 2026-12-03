@@ -120,17 +120,19 @@ typedef enum {
 kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const char *own);
 
 /**
- * @brief Whether About offers the card's kodeOS of version @p cand rather than
- *        the one of version @p best found before it.
+ * @brief Whether About offers the card's kodeOS of version @p cand, in the
+ *        place of the one of version @p best found before it.
  *
- * The highest version wins; one that reads as a version wins over one that
- * does not; between two that do not read, the first found stays.
+ * Only an image newer than the kodeOS that runs is offered, and of those the
+ * highest; of two alike the first found stays. A version that does not read
+ * is never newer (kgui_osrel_newer()).
  *
- * @param cand The version of the image just found; NULL reads as "".
- * @param best The version of the image chosen so far; NULL when none is.
- * @return true when @p cand takes @p best's place.
+ * @param cand    The version of the image just found; NULL reads as "".
+ * @param best    The version of the image chosen so far; NULL when none is.
+ * @param running The version of the kodeOS that runs.
+ * @return true when @p cand is offered in @p best's place.
  */
-bool kgui_osrel_card_prefer(const char *cand, const char *best);
+bool kgui_osrel_card_offer(const char *cand, const char *best, const char *running);
 
 /**
  * @brief Whether the board has the power to start an update.

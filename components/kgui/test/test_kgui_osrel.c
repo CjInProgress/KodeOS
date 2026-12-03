@@ -609,18 +609,35 @@ void test_image_is_an_app_when_nothing_proves_otherwise(void)
                       kgui_osrel_image("kodeos", (uint16_t)KAPP_CHIP_ESP32P4, NULL));
 }
 
-void test_card_prefers_the_highest_version_that_reads(void)
+void test_card_offers_only_one_newer_than_the_running(void)
 {
-    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.5", NULL));
-    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("dev", NULL));
-    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.6", "0.1.5"));
-    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("0.1.5", "0.1.6"));
-    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("0.1.6", "0.1.6"));
-    /* A version that reads beats one that does not, never the other way. */
-    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.4", "dev"));
-    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("dev", "0.1.4"));
-    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("", "dev"));
-    TEST_ASSERT_FALSE(kgui_osrel_card_prefer(NULL, "0.1.4"));
+    /* The version that runs, or an older one, is never offered. */
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.6", NULL, "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.5", NULL, "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("00.00.25", NULL, "0.1.6"));
+    TEST_ASSERT_TRUE(kgui_osrel_card_offer("0.1.7", NULL, "0.1.6"));
+    TEST_ASSERT_TRUE(kgui_osrel_card_offer("0.2.0", NULL, "0.1.6"));
+}
+
+void test_card_offers_the_highest_newer_one(void)
+{
+    TEST_ASSERT_TRUE(kgui_osrel_card_offer("0.1.8", "0.1.7", "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.7", "0.1.8", "0.1.6"));
+    /* Of two alike, the first found stays. */
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.7", "0.1.7", "0.1.6"));
+    /* One older than the running never takes a newer one's place. */
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.5", "0.1.7", "0.1.6"));
+}
+
+void test_card_offers_nothing_that_does_not_read(void)
+{
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("dev", NULL, "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("", NULL, "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer(NULL, NULL, "0.1.6"));
+    /* Nothing is newer than a running version that does not read. */
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.7", NULL, "dev"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.7", NULL, ""));
+    TEST_ASSERT_FALSE(kgui_osrel_card_offer("0.1.7", NULL, NULL));
 }
 
 int main(void)
@@ -640,7 +657,9 @@ int main(void)
     RUN_TEST(test_image_kodeos_is_a_p4_image_of_the_project_that_runs);
     RUN_TEST(test_image_the_radios_is_any_image_built_for_the_c5);
     RUN_TEST(test_image_is_an_app_when_nothing_proves_otherwise);
-    RUN_TEST(test_card_prefers_the_highest_version_that_reads);
+    RUN_TEST(test_card_offers_only_one_newer_than_the_running);
+    RUN_TEST(test_card_offers_the_highest_newer_one);
+    RUN_TEST(test_card_offers_nothing_that_does_not_read);
     RUN_TEST(test_power_needs_a_cable_or_a_fifth_of_the_battery);
     RUN_TEST(test_row_the_card_wins_and_a_build_with_no_service_says_as_before);
     RUN_TEST(test_row_with_no_network_says_so_whatever_was_known);

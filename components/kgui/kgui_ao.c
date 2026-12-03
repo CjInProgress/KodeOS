@@ -25875,22 +25875,30 @@ static const char *gui_boot_reason_name(void)
 
 /**
  * @brief The kodeOS image on the card that About offers: the highest version
- *        among the files whose image says it is kodeOS, whatever they are called.
+ *        newer than the kodeOS that runs, among the files whose image says it
+ *        is kodeOS, whatever they are called (kgui_osrel_card_offer()).
  *
  * The launcher's own scan is the source - entries[] is already a list of
  * every .bin the media carry, each with what its manifest said it is
  * (gui_desc_answer()) - so the About page needs no second conversation with
  * AO_Storage to know whether its one verb has anything to act on. from_sd is
  * what makes it the CARD and not the internal volume: `install src="sd:<file>"`
- * reads one of them.
+ * reads one of them. A copy of the kodeOS that runs, or an older one, is
+ * offered by nothing, and the update service's row shows in its place.
  *
  * @param me The AO.
- * @return The file's entry; NULL when the card holds no kodeOS image.
+ * @return The file's entry; NULL when the card holds no newer kodeOS image.
  */
 static GuiEntry const *gui_os_card_image(Gui const * const me)
 {
-    GuiEntry const *best = NULL;
+    GuiEntry const  *best    = NULL;
+    kdrv_slot_desc_t self;
+    const char      *running = "";
 
+    if ( kdrv_running_desc(&self) == KODE_OK )
+    {
+        running = self.version;
+    }
     for ( uint8_t i = 0U; i < me->entry_count; ++i )
     {
         GuiEntry const * const e      = &me->entries[i];
@@ -25901,7 +25909,7 @@ static GuiEntry const *gui_os_card_image(Gui const * const me)
             best_v = best->version;
         }
         if ( e->from_sd && ((uint8_t)KGUI_OSREL_IMAGE_OS == e->image)
-            && kgui_osrel_card_prefer(e->version, best_v) )
+            && kgui_osrel_card_offer(e->version, best_v, running) )
         {
             best = e;
         }
