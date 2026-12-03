@@ -248,18 +248,6 @@ void test_clock_step_to_refuses_a_step_that_does_nothing(void)
     TEST_ASSERT_FALSE(kgui_clock_step_to(&early, KGUI_CLOCK_HOUR, -1, &utc));
 }
 
-/* ---- Whose time the clock is ---- */
-
-void test_clock_by_hand_rows_only_when_nothing_sets_it(void)
-{
-    /* A build with `time_auto`: the rows that set the clock by hand show
-     * while it is off. A build with no time client: always. */
-    TEST_ASSERT_FALSE(kgui_clock_by_hand(true, true));
-    TEST_ASSERT_TRUE(kgui_clock_by_hand(true, false));
-    TEST_ASSERT_TRUE(kgui_clock_by_hand(false, true));
-    TEST_ASSERT_TRUE(kgui_clock_by_hand(false, false));
-}
-
 void test_clock_utc_of_refuses_what_reads_as_never_set(void)
 {
     /* The first hours of 2026 in Tokyo are still 2025 in UTC. */
@@ -377,7 +365,6 @@ int main(void)
     RUN_TEST(test_clock_utc_of_reads_in_the_zone_in_force);
     RUN_TEST(test_clock_an_hour_step_crosses_the_spring_gap_both_ways);
     RUN_TEST(test_clock_step_to_refuses_a_step_that_does_nothing);
-    RUN_TEST(test_clock_by_hand_rows_only_when_nothing_sets_it);
     RUN_TEST(test_clock_utc_of_holds_the_clock_s_own_ends);
     RUN_TEST(test_clock_utc_of_refuses_what_reads_as_never_set);
     RUN_TEST(test_clock_zone_find_and_label);

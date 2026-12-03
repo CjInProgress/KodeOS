@@ -27997,23 +27997,24 @@ static const GuiTimeRow s_time_rows[] = {
 #define GUI_TIME_ROWS  (sizeof(s_time_rows) / sizeof(s_time_rows[0]))
 
 /**
- * @brief The Time page: whether a time server sets the clock, the zone, and
- *        while nothing else sets it the hour and the minute, the day, the
- *        month and the year, each changing where it stands.
+ * @brief The Time page: whether a time server sets the clock, the zone, the
+ *        hour and the minute, the day, the month and the year, each changing
+ *        where it stands.
  *
- * The switch is AO_Net's `time_auto`, in a build that has it. On, the time
- * comes from the network and the rows that set it by hand are not shown, as
- * on a phone: the network's next answer would undo them
- * (kgui_clock_by_hand()). A tap, the top button or right is one more, left is
- * one less (gui_time_act()). The zone comes before the five because it
- * decides what they read. The same page opens from Settings and from the
- * face's yellow pill.
+ * The switch is AO_Net's `time_auto`, in a build that has it. The five rows
+ * show whichever way it stands; one pressed while it is on turns it off
+ * first, since the network's next answer would undo the row's work
+ * (gui_time_act()). A tap, the top button or right is one more, left is one
+ * less. The zone comes before the five because it decides what they read.
+ * The same page opens from Settings and from the face's yellow pill.
  *
  * @param me The AO.
  */
 static void gui_time_fill(Gui * const me)
 {
     bool const auto_row = (kode_config_find(GUI_TIME_AUTO_KEY) != NULL);
+    struct tm  t;
+    char       line[GUI_TIME_VALUE_MAX];
 
     gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Time", "");
     me->time_shown = gui_time_minute(me);
@@ -28030,18 +28031,12 @@ static void gui_time_fill(Gui * const me)
     }
     gui_screen_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
                    kgui_clock_zone_label(me->zone), false, false, &kui_glyph_clock_30);
-    if ( kgui_clock_by_hand(auto_row, me->time_auto) )
+    gui_time_now(me, &t);
+    for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
     {
-        struct tm t;
-        char      line[GUI_TIME_VALUE_MAX];
-
-        gui_time_now(me, &t);
-        for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
-        {
-            gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
-            gui_screen_row(me, s_time_rows[i].tag, s_time_rows[i].name, line, false, false,
-                           &kui_glyph_clock_30);
-        }
+        gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
+        gui_screen_row(me, s_time_rows[i].tag, s_time_rows[i].name, line, false, false,
+                       &kui_glyph_clock_30);
     }
 }
 
@@ -28209,10 +28204,11 @@ static void gui_time_follow(Gui * const me)
  * The switch is AO_Net's to change, and the page fills again on its answer
  * (gui_time_auto_answer()); the zone is AO_Boot's (gui_time_zone_step());
  * every other row steps its part of the local time where it stands
- * (kgui_clock_step_to()) and sets the clock to it. Like the Screen rows, a
- * press clicks after the change, and one that changes nothing - a year at
- * either end, a time the clock would not count as known, a setting its owner
- * is not asked for - thuds.
+ * (kgui_clock_step_to()) and sets the clock to it, asking AO_Net first to
+ * stop setting it while `time_auto` is on. Like the Screen rows, a press
+ * clicks after the change, and one that changes nothing - a year at either
+ * end, a time the clock would not count as known, a setting its owner is not
+ * asked for - thuds.
  *
  * @param me   The AO.
  * @param tag  The row.
@@ -28262,6 +28258,15 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
     if ( !kgui_clock_step_to(&t, s_time_rows[i].field, step, &when) )
     {
         KLOG_D(TAG, "time: %s stays where it is", s_time_rows[i].name);
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        return;
+    }
+    /* The network's next answer would undo a time set while it sets it. */
+    if ( me->time_auto && (kode_config_find(GUI_TIME_AUTO_KEY) != NULL)
+         && !gui_time_auto_send(true, false) )
+    {
+        KLOG_W(TAG, "time: AO_Net is busy; time_auto is not turned off, so %s stays",
+               s_time_rows[i].name);
         (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
         return;
     }

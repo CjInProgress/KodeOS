@@ -111,19 +111,6 @@ bool kgui_clock_utc_of(struct tm const *local, int64_t *utc_s);
 bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t dir,
                         int64_t *utc_s);
 
-/**
- * @brief Whether the Time page shows the rows that set the clock by hand.
- *
- * Only while nothing else sets it: in a build with `time_auto` (AO_Net's),
- * while it is off; in a build with no time client, always. With it on, the
- * network's answer would undo the rows' work.
- *
- * @param auto_row The build has the `time_auto` setting.
- * @param auto_on  It is on.
- * @return true when the Hour, Minute, Day, Month and Year rows show.
- */
-bool kgui_clock_by_hand(bool auto_row, bool auto_on);
-
 /* ---- The zones ---- */
 
 /**

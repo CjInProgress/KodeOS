@@ -229,11 +229,6 @@ bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t 
     return ok;
 }
 
-bool kgui_clock_by_hand(bool auto_row, bool auto_on)
-{
-    return (!auto_row) || (!auto_on);
-}
-
 uint8_t kgui_clock_zone_find(const char *tz)
 {
     const char *want  = tz;
