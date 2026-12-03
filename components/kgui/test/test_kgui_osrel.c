@@ -9,6 +9,7 @@
 
 #include "unity.h"
 
+#include "kapp_desc.h"
 #include "kgui_osrel.h"
 
 /** The service's answer as it stood on 2026-11-10. */
@@ -568,6 +569,60 @@ void test_card_words(void)
     TEST_ASSERT_EQUAL_STRING("Update", KGUI_OSREL_CARD_BUTTON);
 }
 
+void test_image_kodeos_is_a_p4_image_of_the_project_that_runs(void)
+{
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_OS,
+                      kgui_osrel_image("kodeos", (uint16_t)KAPP_CHIP_ESP32P4, "kodeos"));
+    /* Any file name: the image says what it is. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image("ajedrez", (uint16_t)KAPP_CHIP_ESP32P4, "kodeos"));
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image("kodeos2", (uint16_t)KAPP_CHIP_ESP32P4, "kodeos"));
+}
+
+void test_image_the_radios_is_any_image_built_for_the_c5(void)
+{
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_C5,
+                      kgui_osrel_image("kode_c5", (uint16_t)KAPP_CHIP_ESP32C5, "kodeos"));
+    /* The C5's builds were not always called kode_c5: the chip decides. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_C5,
+                      kgui_osrel_image("network_adapter", (uint16_t)KAPP_CHIP_ESP32C5, "kodeos"));
+    /* kodeOS's name on the C5's chip is still the radio's firmware. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_C5,
+                      kgui_osrel_image("kodeos", (uint16_t)KAPP_CHIP_ESP32C5, "kodeos"));
+}
+
+void test_image_is_an_app_when_nothing_proves_otherwise(void)
+{
+    /* No image: no chip, no project. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP, kgui_osrel_image("", 0U, "kodeos"));
+    /* The project that runs, on a chip the header does not name. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP, kgui_osrel_image("kodeos", 0U, "kodeos"));
+    /* The running project unknown: no image is kodeOS. */
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image("kodeos", (uint16_t)KAPP_CHIP_ESP32P4, ""));
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image("", (uint16_t)KAPP_CHIP_ESP32P4, ""));
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image(NULL, (uint16_t)KAPP_CHIP_ESP32P4, "kodeos"));
+    TEST_ASSERT_EQUAL(KGUI_OSREL_IMAGE_APP,
+                      kgui_osrel_image("kodeos", (uint16_t)KAPP_CHIP_ESP32P4, NULL));
+}
+
+void test_card_prefers_the_highest_version_that_reads(void)
+{
+    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.5", NULL));
+    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("dev", NULL));
+    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.6", "0.1.5"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("0.1.5", "0.1.6"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("0.1.6", "0.1.6"));
+    /* A version that reads beats one that does not, never the other way. */
+    TEST_ASSERT_TRUE(kgui_osrel_card_prefer("0.1.4", "dev"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("dev", "0.1.4"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_prefer("", "dev"));
+    TEST_ASSERT_FALSE(kgui_osrel_card_prefer(NULL, "0.1.4"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -582,6 +637,10 @@ int main(void)
     RUN_TEST(test_newer_compares_groups_as_numbers);
     RUN_TEST(test_newer_never_offers_the_same_version);
     RUN_TEST(test_newer_is_false_for_what_it_cannot_read);
+    RUN_TEST(test_image_kodeos_is_a_p4_image_of_the_project_that_runs);
+    RUN_TEST(test_image_the_radios_is_any_image_built_for_the_c5);
+    RUN_TEST(test_image_is_an_app_when_nothing_proves_otherwise);
+    RUN_TEST(test_card_prefers_the_highest_version_that_reads);
     RUN_TEST(test_power_needs_a_cable_or_a_fifth_of_the_battery);
     RUN_TEST(test_row_the_card_wins_and_a_build_with_no_service_says_as_before);
     RUN_TEST(test_row_with_no_network_says_so_whatever_was_known);

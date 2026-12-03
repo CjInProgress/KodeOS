@@ -5,6 +5,8 @@
  */
 #include "kgui_osrel.h"
 
+#include "kapp_desc.h"   /* the chips an image header names */
+
 #include <stdio.h>
 #include <string.h>
 
@@ -278,6 +280,51 @@ bool kgui_osrel_newer(const char *latest, const char *running)
         }
     }
     return newer;
+}
+
+kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const char *own)
+{
+    kgui_osrel_image_t kind = KGUI_OSREL_IMAGE_APP;
+
+    if ( (uint16_t)KAPP_CHIP_ESP32C5 == chip )
+    {
+        kind = KGUI_OSREL_IMAGE_C5;
+    }
+    else if ( ((uint16_t)KAPP_CHIP_ESP32P4 == chip) && (NULL != project) && (NULL != own)
+              && ('\0' != own[0]) && (strcmp(project, own) == 0) )
+    {
+        kind = KGUI_OSREL_IMAGE_OS;
+    }
+    else
+    {
+        /* Nothing proves it is the system's: an app. */
+    }
+    return kind;
+}
+
+bool kgui_osrel_card_prefer(const char *cand, const char *best)
+{
+    uint16_t cand_v[KGUI_OSREL_GROUPS];
+    uint16_t best_v[KGUI_OSREL_GROUPS];
+    bool     prefer;
+
+    if ( NULL == best )
+    {
+        prefer = true;
+    }
+    else if ( (NULL == cand) || !osrel_version(cand, cand_v) )
+    {
+        prefer = false;
+    }
+    else if ( !osrel_version(best, best_v) )
+    {
+        prefer = true;
+    }
+    else
+    {
+        prefer = kgui_osrel_newer(cand, best);
+    }
+    return prefer;
 }
 
 bool kgui_osrel_power_ok(uint8_t soc, bool vbus)

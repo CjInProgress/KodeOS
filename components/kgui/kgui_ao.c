@@ -1272,15 +1272,6 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_APPS_URL  "https://apps.kode.diy"
 
 /**
- * @brief The image the About sheet's Update writes into kodeOS's own slot.
- *
- * kodeOS itself, and never an app: the launcher leaves a file of this name
- * out of its list on either medium (gui_entry_is_app()), and About offers it
- * as the update it is when the card carries it (gui_os_image_on_card()).
- */
-#define GUI_OS_IMAGE  "kodeos.bin"
-
-/**
  * @brief Where kodeOS asks which of its versions is the latest.
  *
  * Empty in a build that asks nobody: About's row then offers the card's
@@ -1327,16 +1318,6 @@ typedef struct {
 _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
                 + KGUI_OSREL_VERSION_MAX) <= KODE_NET_URL_MAX,
                "the radio's question, with a release's version, must fit an HTTP ask");
-
-/**
- * @brief The ESP32-C5's own firmware, by the name the internal FAT of a
- *        board made with kodeOS v0.1.1 or earlier carries it.
- *
- * The radio coprocessor's image (`install dst=c5` writes it), never an app:
- * the launcher leaves a file of this name out of its list on either medium
- * (gui_entry_is_app()).
- */
-#define GUI_C5_IMAGE  "c5_slave.bin"
 
 /** @brief How long Kody takes to slide off the empty launcher, and back on:
  *  ease-in on the way down, ease-out on the way up (gui_empty_slide()). */
@@ -1829,6 +1810,8 @@ typedef struct {
     char     display[KODE_APP_DISPLAY_MAX];
     char     category[KODE_APP_CATEGORY_MAX];
     char     project[32];   /**< For the exact install match. */
+    char     version[KGUI_OSREL_VERSION_MAX]; /**< The image's version: About's choice among the card's kodeOS images. */
+    uint8_t  image;         /**< kgui_osrel_image_t, what the image says it is; an app until its manifest answers. */
     bool     asked;         /**< A question is out, or was answered. */
     bool     retry;         /**< The manifest was refused and is asked again (gui_meta_retry()). */
     uint8_t  tries;         /**< How many refusals this file has had since its listing. */
@@ -2221,7 +2204,7 @@ typedef struct {
      * the wait card reads it. */
     bool          rs_busy;                  /**< AO_Boot was asked and has not answered: a second request is not sent. */
     bool          rs_answered;              /**< AO_Boot said the reset did not happen: the wait card says why. */
-    bool          upd_card;                 /**< The update card is about the kodeos.bin on the SD card, not a release from the service. */
+    bool          upd_card;                 /**< The update card is about the kodeOS image on the SD card (gui_os_card_image()), not a release from the service. */
     bool          upd_user;                 /**< The update card was asked for from About, not offered at boot. */
     bool          forget_ble;               /**< The forget question is about every paired device, not a network. */
     char          forget_name[GUI_SSID_BYTES]; /**< The network the forget question names. */
@@ -3564,7 +3547,7 @@ static void gui_bat_fill(Gui * const me);
 static void gui_bat_refresh(Gui * const me);
 static void gui_about_fill(Gui * const me);
 static void gui_about_act(Gui * const me, uint16_t tag);
-static bool gui_os_image_on_card(Gui const * const me);
+static GuiEntry const *gui_os_card_image(Gui const * const me);
 static void gui_os_ask(Gui * const me, const char *why);
 static void gui_os_answer(Gui * const me, NetHttpRspEvt const * const r);
 static kgui_osrel_row_t gui_os_row(Gui const * const me);
@@ -3891,6 +3874,7 @@ static const char *gui_row_name(Gui const * const me, uint8_t row);
 static bool gui_entry_called(Gui const * const me, uint8_t i, const char *name);
 static bool file_is_installed(Gui const * const me, uint8_t i);
 static bool name_is_bin(const char *name);
+static bool gui_entry_is_image(Gui const * const me, uint8_t i);
 static bool gui_entry_is_app(Gui const * const me, uint8_t i);
 static void gui_ask_next_desc(Gui * const me);
 static void gui_ask_next_appdata(Gui * const me);
@@ -4410,11 +4394,18 @@ static void gui_dump(Gui * const me)
         }
         if ( GUI_SHEET_ABOUT == me->sheet )
         {
+            GuiEntry const * const img  = gui_os_card_image(me);
+            const char            *file = "none";
+
+            if ( NULL != img )
+            {
+                file = img->name;
+            }
             KLOG_N(TAG, "  about: c5=%s sd=%s image=%s",
                    me->c5_fw_known ? "known" : "unknown",
                    me->sd_known ? (me->sd_mounted ? "mounted" : "absent")
                                 : "asking",
-                   gui_os_image_on_card(me) ? "kodeos.bin" : "none");
+                   file);
             /* And what its Software update row says. */
             {
                 char words[KGUI_OSREL_TEXT_MAX];
@@ -10556,6 +10547,8 @@ static void gui_entry_clear(GuiEntry * const e)
     e->display[0]  = '\0';
     e->category[0] = '\0';
     e->project[0]  = '\0';
+    e->version[0]  = '\0';
+    e->image       = (uint8_t)KGUI_OSREL_IMAGE_APP;
     gui_face_forget(&e->face);
     gui_face_seed(&e->face, "", "", "", NULL);
 }
@@ -10713,7 +10706,7 @@ static void gui_ask_next_desc(Gui * const me)
 {
     for ( uint8_t i = 0U; i < me->entry_count; ++i )
     {
-        if ( !me->entries[i].asked && gui_entry_is_app(me, i) )
+        if ( !me->entries[i].asked && gui_entry_is_image(me, i) )
         {
             me->entries[i].asked = true;
             storage_desc_request(me->entries[i].name, &me->super);
@@ -10752,9 +10745,30 @@ static void gui_desc_answer(Gui * const me, GuiEntry * const e,
     }
     else
     {
+        kdrv_slot_desc_t self;
+        const char      *own = "";
+
+        if ( kdrv_running_desc(&self) == KODE_OK )
+        {
+            own = self.project;
+        }
         (void)snprintf(e->project, sizeof(e->project), "%s", r->project);
+        (void)snprintf(e->version, sizeof(e->version), "%s", r->version);
         (void)snprintf(e->display, sizeof(e->display), "%s", r->display);
         (void)snprintf(e->category, sizeof(e->category), "%s", r->category);
+        e->image = (uint8_t)kgui_osrel_image(r->project, r->chip, own);
+        if ( (uint8_t)KGUI_OSREL_IMAGE_OS == e->image )
+        {
+            KLOG_I(TAG, "files: '%s' is kodeOS %s, not an app", e->name, e->version);
+        }
+        else if ( (uint8_t)KGUI_OSREL_IMAGE_C5 == e->image )
+        {
+            KLOG_I(TAG, "files: '%s' is the radio's firmware, not an app", e->name);
+        }
+        else
+        {
+            /* An app, or a file that holds no image: a row. */
+        }
         /* The manifest's half of the face, now that it exists. A file is not
          * installed, so it has no version to report; the folder may still
          * give it one. A face a folder has answered for keeps what it wears
@@ -11156,18 +11170,35 @@ static bool name_is_bin(const char *name)
 }
 
 /**
- * @brief Whether entries[@p i] may be an app: a .bin that is not empty, and
- *        neither kodeOS's own image nor the C5's.
+ * @brief Whether entries[@p i] may hold an image: a .bin that is not empty.
  *
- * A pill is a promise to boot an app. GUI_OS_IMAGE is kodeOS: the About
- * sheet's Update writes it into kodeOS's own slot, and opening it from the
- * launcher would install the operating system as an app. GUI_C5_IMAGE is the
- * radio coprocessor's firmware, built for another chip. A file of 0 bytes
- * holds no image at all, and AO_Storage refuses its manifest with the same
- * KODE_DENIED it answers when busy, so asking would only be refused
- * GUI_DESC_TRIES times on every listing. So none of them is a row, on either
- * medium, nor a question to the manifest chain. Whether any other .bin is
- * built for this chip at all its name cannot say.
+ * A file of 0 bytes holds no image at all, and AO_Storage refuses its
+ * manifest with the same KODE_DENIED it answers when busy, so asking would
+ * only be refused GUI_DESC_TRIES times on every listing. Every other .bin is
+ * asked about, the system's own images included: their answer is what tells
+ * them from an app.
+ *
+ * @param me The AO.
+ * @param i  Index into me->entries[].
+ * @return true when the file's manifest is worth a question.
+ */
+static bool gui_entry_is_image(Gui const * const me, uint8_t i)
+{
+    return name_is_bin(me->entries[i].name) && (0U < me->entries[i].size);
+}
+
+/**
+ * @brief Whether entries[@p i] may be an app: an image that is neither
+ *        kodeOS nor the radio's firmware.
+ *
+ * A pill is a promise to boot an app. A kodeOS image is About's update
+ * (gui_os_card_image()), and opening it from the launcher would install the
+ * operating system as an app; the C5's firmware is built for another chip.
+ * The image says which it is (gui_desc_answer(), kgui_osrel_image()), never
+ * the file's name: a kodeOS under any name is no row, and a file called
+ * kodeos.bin that holds an app is one. Until its manifest answers, a file
+ * counts as an app. Whether any other image is built for this chip at all
+ * the launcher does not ask.
  *
  * @param me The AO.
  * @param i  Index into me->entries[].
@@ -11175,20 +11206,8 @@ static bool name_is_bin(const char *name)
  */
 static bool gui_entry_is_app(Gui const * const me, uint8_t i)
 {
-    /* The system's own images, by name: never a row. */
-    static const char *const SYSTEM_IMAGES[] = { GUI_OS_IMAGE, GUI_C5_IMAGE };
-    bool app = name_is_bin(me->entries[i].name) && (0U < me->entries[i].size);
-
-    for ( uint32_t k = 0U;
-         app && ((sizeof(SYSTEM_IMAGES) / sizeof(SYSTEM_IMAGES[0])) > k);
-         ++k )
-    {
-        if ( strcasecmp(me->entries[i].name, SYSTEM_IMAGES[k]) == 0 )
-        {
-            app = false;
-        }
-    }
-    return app;
+    return gui_entry_is_image(me, i)
+           && ((uint8_t)KGUI_OSREL_IMAGE_APP == me->entries[i].image);
 }
 
 /** @brief The launcher's level in the word the log and gui_info say. */
@@ -15841,7 +15860,8 @@ static void gui_write_send(Gui * const me)
             break;
         }
         case GUI_ASK_OS: {
-            appmgr_image_request((uint8_t)KFW_SRC_SD, GUI_OS_IMAGE,
+            /* The card's kodeOS gui_os_install() chose, by its file's name. */
+            appmgr_image_request((uint8_t)KFW_SRC_SD, me->ask_name,
                                  (uint8_t)KFW_TARGET_OS, false);
             break;
         }
@@ -25854,28 +25874,39 @@ static const char *gui_boot_reason_name(void)
 }
 
 /**
- * @brief Whether a kodeOS image is sitting on the card right now.
+ * @brief The kodeOS image on the card that About offers: the highest version
+ *        among the files whose image says it is kodeOS, whatever they are called.
  *
  * The launcher's own scan is the source - entries[] is already a list of
- * every .bin the media carry, kept fresh by the listing this AO asks for -
- * so the About page needs no second conversation with AO_Storage to know
- * whether its one verb has anything to act on. from_sd is what makes it the
- * CARD and not the internal volume: `install src="sd:<file>"` reads one of
- * them.
+ * every .bin the media carry, each with what its manifest said it is
+ * (gui_desc_answer()) - so the About page needs no second conversation with
+ * AO_Storage to know whether its one verb has anything to act on. from_sd is
+ * what makes it the CARD and not the internal volume: `install src="sd:<file>"`
+ * reads one of them.
  *
  * @param me The AO.
- * @return true when GUI_OS_IMAGE is on the microSD.
+ * @return The file's entry; NULL when the card holds no kodeOS image.
  */
-static bool gui_os_image_on_card(Gui const * const me)
+static GuiEntry const *gui_os_card_image(Gui const * const me)
 {
-    bool found = false;
+    GuiEntry const *best = NULL;
 
-    for ( uint8_t i = 0U; (i < me->entry_count) && !found; ++i )
+    for ( uint8_t i = 0U; i < me->entry_count; ++i )
     {
-        found = me->entries[i].from_sd
-                && (strcasecmp(me->entries[i].name, GUI_OS_IMAGE) == 0);
+        GuiEntry const * const e      = &me->entries[i];
+        const char            *best_v = NULL;
+
+        if ( NULL != best )
+        {
+            best_v = best->version;
+        }
+        if ( e->from_sd && ((uint8_t)KGUI_OSREL_IMAGE_OS == e->image)
+            && kgui_osrel_card_prefer(e->version, best_v) )
+        {
+            best = e;
+        }
     }
-    return found;
+    return best;
 }
 
 /**
@@ -26077,7 +26108,7 @@ static kgui_osrel_row_t gui_os_row(Gui const * const me)
     kgui_osrel_view_t view;
 
     view.service = gui_os_service();
-    view.card    = gui_os_image_on_card(me);
+    view.card    = (NULL != gui_os_card_image(me));
     view.linked  = me->wifi_linked;
     view.power   = kgui_osrel_power_ok(me->soc, me->vbus);
     view.check   = (kgui_osrel_check_t)me->os_check;
@@ -26093,15 +26124,16 @@ static kgui_osrel_row_t gui_os_row(Gui const * const me)
  * says. The card rises first, at 0 %, about no row and wearing the k, and
  * the image is asked for once it has (gui_write_ask()): AO_AppMgr's reports
  * then fill it. The name the card wears is kodeOS and the version when it is
- * known: the release the service named, and plain kodeOS for the card's image.
+ * known: the release the service named, or the version the card's image says.
  *
  * @param me   The AO.
- * @param from GUI_ASK_OS for the card's kodeos.bin, GUI_ASK_OS_NET for the
- *             release the service named.
+ * @param from GUI_ASK_OS for the card's kodeOS image (gui_os_card_image()),
+ *             GUI_ASK_OS_NET for the release the service named.
  */
 static void gui_os_install(Gui * const me, GuiAsk from)
 {
-    char version[KGUI_OSREL_VERSION_MAX];
+    char        version[KGUI_OSREL_VERSION_MAX];
+    const char *file = "";
 
     me->write_what = (uint8_t)KWRITE_OS;
     me->write_pct  = 0U;
@@ -26113,9 +26145,19 @@ static void gui_os_install(Gui * const me, GuiAsk from)
     {
         kgui_dtext_version(gui_os_version(me), version, sizeof(version));
     }
+    else
+    {
+        GuiEntry const * const img = gui_os_card_image(me);
+
+        if ( NULL != img )
+        {
+            kgui_dtext_version(img->version, version, sizeof(version));
+            file = img->name;
+        }
+    }
     kgui_osrel_card_title(version, me->write_name, sizeof(me->write_name));
     me->os_named = true;
-    gui_write_ask(me, from, "");
+    gui_write_ask(me, from, file);
     gui_sheet_open_kind(me, GUI_SHEET_OPENING);
 }
 
@@ -27695,7 +27737,7 @@ static bool gui_update_boot_card(Gui const * const me)
 /**
  * @brief What the card's Update can do now.
  *
- * The kodeos.bin on the SD card needs no network and, as About's row always
+ * The kodeOS image on the SD card needs no network and, as About's row always
  * did, no charge: it installs.
  *
  * @param me The AO.
@@ -27716,7 +27758,8 @@ static kgui_osrel_card_t gui_update_card(Gui const * const me)
  * @brief Write the update card: kodeOS and the version, what is the matter,
  *        and the pair Later and Update.
  *
- * On the system screen's frame. Update is the yellow pill while it can
+ * The version is the release the service named, or the one the card's
+ * image says (gui_os_card_image()). On the system screen's frame. Update is the yellow pill while it can
  * install, and the same pill at the muted opacity, with the reason in the
  * body, while there is no network or not the charge (rule 6). Writing the
  * card spends the boot's offer: it comes back at the next boot.
@@ -27743,6 +27786,16 @@ static void gui_update_fill(Gui * const me)
     if ( !me->upd_card )
     {
         kgui_dtext_version(gui_os_version(me), version, sizeof(version));
+    }
+    else
+    {
+        /* The card may carry several: say which one Update writes. */
+        GuiEntry const * const img = gui_os_card_image(me);
+
+        if ( NULL != img )
+        {
+            kgui_dtext_version(img->version, version, sizeof(version));
+        }
     }
     kgui_osrel_card_title(version, title, sizeof(title));
     kgui_osrel_card_body(card, body, sizeof(body));
@@ -28523,7 +28576,7 @@ static void gui_about_fill(Gui * const me)
  * @brief The top button on one About row.
  *
  * Three rows answer it: Technical shows or hides its rows, Software update
- * raises the update card for the card's kodeos.bin or the release the update
+ * raises the update card for the card's kodeOS image or the release the update
  * service named (or asks that service again when there is nothing to
  * install), and Factory reset raises its question.
  *
@@ -28567,7 +28620,7 @@ static void gui_about_act(Gui * const me, uint16_t tag)
     me->upd_user = true;
     if ( me->upd_card )
     {
-        KLOG_I(TAG, "update? asked: the card's kodeos.bin");
+        KLOG_I(TAG, "update? asked: the card's kodeOS image");
     }
     else
     {
