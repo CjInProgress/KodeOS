@@ -8,7 +8,14 @@ unity="$IDF_PATH/components/unity/unity/src"
 out="${TMPDIR:-/tmp}/kode_kgui_tests"
 mkdir -p "$out"
 
-inc="-I.. -I../include -I../screens -I$unity \
+# The configuration every binary here is built with, in the sdkconfig.h the
+# firmware's headers include: the send of the fault's report is on, so every
+# case of it is built and run. One file for all of them, as one sdkconfig is
+# for the firmware: the option decides what the headers declare.
+mkdir -p "$out/config"
+printf '#define CONFIG_KODEOS_DUMP_HTTP 1\n' > "$out/config/sdkconfig.h"
+
+inc="-I.. -I../include -I../screens -I$out/config -I$unity \
  -I$sdk/kui/core/include -I$sdk/kdefs/include -I$sdk/klog/include -I$sdk/kdrv/apps/include \
  -I$sdk/khal/nvs/include -I$sdk/khal/sync/include -I$sdk/khal/system/include"
 
@@ -49,8 +56,9 @@ run_suite kgui_fluid test_kgui_fluid.c ../kgui_fluid.c -lm
 # The landing after Welcome: its mark, its clock and the ring's path.
 run_suite kgui_welcome test_kgui_welcome.c ../kgui_welcome.c
 
-# The system cards' words read two enums and one call of kaos.h, whose QP and
-# FreeRTOS the host has not got: they are cut out of the SDK's own sources.
+# The system cards' words read two enums and one call of kaos.h, and the Kode
+# online row a third enum, whose QP and FreeRTOS the host has not got: they
+# are cut out of the SDK's own sources.
 kaos="$sdk/kaos/core/include/kaos.h"
 boot="$sdk/kaos/boot/src/boot_ao.c"
 mkdir -p "$out/kaos"
@@ -58,7 +66,7 @@ mkdir -p "$out/kaos"
     printf '#ifndef KAOS_H\n#define KAOS_H\n#include <stdint.h>\n'
     awk '/^typedef enum \{/ { buf = ""; grab = 1 }
          grab { buf = buf $0 "\n" }
-         grab && /^\} / { if ($0 ~ /^\} kboot_(app_end|reset_step)_t;/) printf "%s", buf; grab = 0 }' "$kaos"
+         grab && /^\} / { if ($0 ~ /^\} (kboot_(app_end|reset_step)_t|chan_state_t);/) printf "%s", buf; grab = 0 }' "$kaos"
     printf 'const char *boot_reset_step_name(uint8_t step);\n#endif\n'
 } > "$out/kaos/kaos.h"
 {
@@ -68,8 +76,9 @@ mkdir -p "$out/kaos"
          grab && /^\}$/ { exit }' "$boot"
 } > "$out/boot_reset_step.c"
 if [ "$(grep -c '^} kboot_' "$out/kaos/kaos.h")" != 2 ] \
+   || ! grep -q '^} chan_state_t;' "$out/kaos/kaos.h" \
    || ! grep -q '^const char \*boot_reset_step_name' "$out/boot_reset_step.c"; then
-    echo "FAIL  kgui_reset: kaos.h or boot_ao.c no longer has what the cut expects"
+    echo "FAIL  kgui_reset, kgui_wifi: kaos.h or boot_ao.c no longer has what the cut expects"
     exit 1
 fi
 run_suite kgui_reset -I"$out/kaos" test_kgui_reset.c ../kgui_syscard.c "$out/boot_reset_step.c"
@@ -85,11 +94,18 @@ run_suite kgui_wface test_kgui_wface.c ../kgui_wface.c
 # When a pack is given up for its canvas.
 run_suite kgui_pack_fit test_kgui_pack_fit.c ../kgui_pack_fit.c
 
-# The radios' rows: their words read kdrv_wifi.h's reasons and nothing else.
-run_suite kgui_wifi -I"$sdk/kdrv/radio/include" test_kgui_wifi.c ../kgui_wifi.c
+# The radios' rows: their words read kdrv_wifi.h's reasons, and the Kode
+# online row's press the channel's states from the cut kaos.h.
+run_suite kgui_wifi -I"$sdk/kdrv/radio/include" -I"$out/kaos" test_kgui_wifi.c ../kgui_wifi.c
 # The update service's answer, About's row and the card at boot: no SDK
 # header at all.
 run_suite kgui_osrel test_kgui_osrel.c ../kgui_osrel.c
+# The radio's own update: the question, the answer, the start; it reads its
+# answers with kgui_osrel's parser.
+run_suite kgui_c5up test_kgui_c5up.c ../kgui_c5up.c ../kgui_osrel.c
+# The fault notice: its record, when its card rises and what it offers. The
+# Stopped card's words come from kgui_syscard.h's macros; no SDK header.
+run_suite kgui_fault test_kgui_fault.c ../kgui_fault.c
 # The Time page's steps, zones and prompt: the C library's mktime and nothing else.
 run_suite kgui_clock -I"$sdk/kdrv/clocks/include" test_kgui_clock.c ../kgui_clock.c
 # The spaces a typed name loses at both ends.
@@ -98,6 +114,9 @@ run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
 run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
 # Kody's line drawing at Rest is pure too.
 run_suite kgui_rest test_kgui_rest.c ../kgui_rest.c
+# What the motor does for the volume's stop and the Vibration row, and the
+# scale apps' buzzes get.
+run_suite kgui_vib test_kgui_vib.c ../kgui_vib.c
 
 # The shelf of recents reads the rail's numbers (kgui_motion.h), whose headers
 # name the board's glass and the display's frame.

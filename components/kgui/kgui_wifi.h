@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_wifi.h
- * @brief The words of the radios' rows: what Wi-Fi and Bluetooth are doing, and why a join failed.
+ * @brief The words of the radios' rows: what Wi-Fi and Bluetooth are doing, what a
+ *        network is and how it is heard, why a join failed, and what a press on the
+ *        Kode online row asks for.
  */
 #ifndef KGUI_WIFI_H
 #define KGUI_WIFI_H
@@ -46,12 +48,50 @@ const char *kgui_radio_words(kgui_radio_view_t const *v);
  */
 const char *kgui_ble_pair_words(bool open, bool wait, bool linked);
 
-/** @brief Under this many dBm a network is heard too weakly to say a handshake
- *         that timed out was the password's doing. */
+/** @brief Under this many dBm a network is heard weakly: its row says so, and a
+ *         handshake that timed out is not said to be the password's doing. */
 #define KGUI_WIFI_WEAK_DBM   (-75)
 
-/** @brief A network nobody heard before its join: a hidden one, whose name is typed. */
+/** @brief How far over KGUI_WIFI_WEAK_DBM a weak network climbs before it stops
+ *         being one, in dB: a strength that moves about the number does not
+ *         change the row's words every two seconds. */
+#define KGUI_WIFI_WEAK_MARGIN_DB  5
+
+/** @brief A network nobody heard: one out of range, or a hidden one, whose name is typed. */
 #define KGUI_WIFI_RSSI_NONE  0
+
+/**
+ * @brief Whether a network is heard weakly.
+ *
+ * @param was  It was weak when it was last heard; false for a first reading.
+ * @param rssi How it is heard now, dBm, or KGUI_WIFI_RSSI_NONE.
+ * @return true under KGUI_WIFI_WEAK_DBM, and for one that was weak, under
+ *         KGUI_WIFI_WEAK_DBM plus KGUI_WIFI_WEAK_MARGIN_DB; a network nobody
+ *         heard is never weak.
+ */
+bool kgui_wifi_weak(bool was, int8_t rssi);
+
+/** @brief What a network of the Wi-Fi page is (kgui_wifi_net_words()). */
+typedef enum {
+    KGUI_NET_LINKED = 0,  /**< The one the board is on.                   */
+    KGUI_NET_SAVED,       /**< Remembered, and not heard.                 */
+    KGUI_NET_SAVED_NEAR,  /**< Remembered, and heard.                     */
+    KGUI_NET_OPEN,        /**< Heard, and it asks for no password.        */
+    KGUI_NET_SECURED      /**< Heard, and it asks for a password.         */
+} kgui_net_t;
+
+/**
+ * @brief What a network's row says under its name.
+ *
+ * What the network is, and "low signal" for one heard weakly
+ * (kgui_wifi_weak()). Each answer fits one line of the row.
+ *
+ * @param net  What the network is.
+ * @param weak It is heard weakly; a saved one nobody hears has no strength and
+ *             ignores it.
+ * @return The words.
+ */
+const char *kgui_wifi_net_words(kgui_net_t net, bool weak);
 
 /**
  * @brief Why a join failed, in the hint's words.
@@ -67,6 +107,47 @@ const char *kgui_ble_pair_words(bool open, bool wait, bool linked);
  * @return "Wrong password", "Signal lost", "Network not found", or "Could not join".
  */
 const char *kgui_wifi_fail_words(uint8_t fail, int8_t rssi);
+
+/**
+ * @brief Whether a failed join is the password's doing.
+ *
+ * True for the failures kgui_wifi_fail_words() words as "Wrong password": the
+ * ones a new password can mend.
+ *
+ * @param fail kdrv_wifi_fail_t, as WifiStateEvt carries it.
+ * @param rssi How the network was heard when it was chosen, dBm, or
+ *             KGUI_WIFI_RSSI_NONE.
+ * @return true when the password is what failed.
+ */
+bool kgui_wifi_fail_is_password(uint8_t fail, int8_t rssi);
+
+/** @brief What a state of the radio says about a join that was asked for
+ *         (kgui_wifi_join_read()). */
+typedef enum {
+    KGUI_JOIN_OUT = 0,   /**< Nothing yet: the join is still out, or the state is another network's. */
+    KGUI_JOIN_MADE,      /**< The network gave an address.                                          */
+    KGUI_JOIN_TURNED,    /**< The network turned the board away; the state's `fail` says why.       */
+    KGUI_JOIN_NOTHING    /**< It ended on no network: a timeout, or a request the radio did not take. */
+} kgui_join_t;
+
+/**
+ * @brief What a state of the radio says about a join that was asked for.
+ *
+ * The answer to a join is the first state AO_Radio publishes once the join is
+ * no longer out. An address on the network asked for is the join, and an
+ * address on any other says nothing about it: the board was on that one
+ * before. A state published while the join is out - a refresh of the
+ * strength, a round's end - is not its answer. Off a network the radio names
+ * none, so a network that turned the board away is known by the state alone.
+ *
+ * @param asked   The network the join was asked for.
+ * @param state   kdrv_wifi_state_t, as WifiStateEvt carries it.
+ * @param ssid    The network the state is about, as WifiStateEvt carries it.
+ * @param joining The join has yet to end (WifiStateEvt.joining).
+ * @return What the state says about the join.
+ */
+kgui_join_t kgui_wifi_join_read(const char *asked, uint8_t state, const char *ssid,
+                                bool joining);
 
 /**
  * @brief Whether the Kode channel's wait means the network reaches nothing.
@@ -106,6 +187,26 @@ typedef enum {
  * @return KGUI_SCAN_NEXT_CYCLE or KGUI_SCAN_NEXT_SOON.
  */
 kgui_scan_next_t kgui_wifi_scan_next(bool ok, bool cut, bool own_join);
+
+/** @brief What a press on the Kode online row asks for (kgui_wifi_chan_press()). */
+typedef enum {
+    KGUI_CHAN_PRESS_ON = 0,  /**< `chan=on`: join, or try again now.           */
+    KGUI_CHAN_PRESS_OFF,     /**< `chan=off`: leave.                           */
+    KGUI_CHAN_PRESS_NO_NET   /**< Nothing: the channel has no network to join. */
+} kgui_chan_press_t;
+
+/**
+ * @brief What a press on the Kode online row asks for, from the channel's state.
+ *
+ * A channel with nothing under way - off, waiting out a failed try, refused,
+ * with no identity - is asked `chan=on`: AO_Net joins, or tries again now. A
+ * channel joining or up is asked to leave. With no network there is nothing a
+ * press can start.
+ *
+ * @param state chan_state_t, as ChannelStateEvt carries it.
+ * @return What the press asks for; a state this build does not know leaves.
+ */
+kgui_chan_press_t kgui_wifi_chan_press(uint8_t state);
 
 #ifdef __cplusplus
 }

@@ -50,7 +50,7 @@ typedef enum {
 /** @brief What About's "Software update" row says. */
 typedef enum {
     KGUI_OSREL_ROW_NONE = 0,   /**< No card image and no service in this build. */
-    KGUI_OSREL_ROW_CARD,       /**< The card carries kodeos.bin. */
+    KGUI_OSREL_ROW_CARD,       /**< The card carries a kodeOS image. */
     KGUI_OSREL_ROW_AVAILABLE,  /**< A newer version can be installed now. */
     KGUI_OSREL_ROW_CHARGE,     /**< A newer version waits for more battery or a cable. */
     KGUI_OSREL_ROW_CURRENT,    /**< Nothing newer. */
@@ -62,7 +62,7 @@ typedef enum {
 /** @brief What the row is decided from. */
 typedef struct {
     bool               service;  /**< This build has a service to ask. */
-    bool               card;     /**< The card carries kodeos.bin. */
+    bool               card;     /**< The card carries a kodeOS image. */
     bool               linked;   /**< Wi-Fi has an address. */
     bool               power;    /**< kgui_osrel_power_ok() said yes. */
     kgui_osrel_check_t check;    /**< Where the check stands. */
@@ -97,6 +97,42 @@ bool kgui_osrel_parse(const char *json, size_t len, bool plain_ok, kgui_osrel_t 
  * @return true only when both read and @p latest is the greater.
  */
 bool kgui_osrel_newer(const char *latest, const char *running);
+
+/** @brief What an image on a medium is, by what the image itself says. */
+typedef enum {
+    KGUI_OSREL_IMAGE_APP = 0,  /**< Anything else: an app, or a file that holds no image. */
+    KGUI_OSREL_IMAGE_OS,       /**< kodeOS: an image for the P4 of the project that runs. */
+    KGUI_OSREL_IMAGE_C5        /**< The radio's firmware: an image built for the ESP32-C5. */
+} kgui_osrel_image_t;
+
+/**
+ * @brief What an image is, from its header's chip and its descriptor's project.
+ *
+ * The file's name plays no part. Any image for the ESP32-C5 is the radio's,
+ * whatever its project: the C5's builds were not always called kode_c5.
+ *
+ * @param project The project the image's descriptor names; NULL or "" when none.
+ * @param chip    The chip its header names (kapp_desc.h's KAPP_CHIP_*); 0 when none.
+ * @param own     The project of the kodeOS that runs; NULL or "" when unknown,
+ *                and then no image is kodeOS.
+ * @return The image's kind.
+ */
+kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const char *own);
+
+/**
+ * @brief Whether About offers the card's kodeOS of version @p cand, in the
+ *        place of the one of version @p best found before it.
+ *
+ * Only an image newer than the kodeOS that runs is offered, and of those the
+ * highest; of two alike the first found stays. A version that does not read
+ * is never newer (kgui_osrel_newer()).
+ *
+ * @param cand    The version of the image just found; NULL reads as "".
+ * @param best    The version of the image chosen so far; NULL when none is.
+ * @param running The version of the kodeOS that runs.
+ * @return true when @p cand is offered in @p best's place.
+ */
+bool kgui_osrel_card_offer(const char *cand, const char *best, const char *running);
 
 /**
  * @brief Whether the board has the power to start an update.
@@ -138,9 +174,10 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
 
 /* ---- The card at boot -------------------------------------------------------- */
 
-#define KGUI_OSREL_CARD_WORD    "kodeOS"                 /**< The card's protagonist, as the write that follows wears it. */
-#define KGUI_OSREL_CARD_TITLE   "New release available"  /**< The card's first line. */
-#define KGUI_OSREL_CARD_BUTTON  "Update"                 /**< Its one button. */
+#define KGUI_OSREL_CARD_WORD    "kodeOS"                 /**< The card's title when the version is not known, and the name the write that follows wears. */
+#define KGUI_OSREL_CARD_READY_BODY "A new version is ready." /**< The card's body when Update can install. */
+#define KGUI_OSREL_CARD_LATER   "Later"                  /**< Its left pill: the card closes. */
+#define KGUI_OSREL_CARD_BUTTON  "Update"                 /**< Its right pill. */
 
 #define KGUI_OSREL_BOOT_ASKS     4U     /**< The most times the boot's question goes out: the first, and again while it never reaches the service. */
 #define KGUI_OSREL_BOOT_AGAIN_MS 5000U  /**< The wait before the boot's question goes out again, in milliseconds. */
@@ -218,13 +255,22 @@ kgui_osrel_offer_t kgui_osrel_offer_shown(kgui_osrel_offer_t offer);
 const char *kgui_osrel_offer_word(kgui_osrel_offer_t offer);
 
 /**
+ * @brief Whether nothing holds the glass.
+ *
+ * The face awake, Apps or the settings screen with nothing else on the
+ * glass: no card and none asked for by the face's pill, no locked card, no
+ * write and no install being decided, no factory reset, no parked glass,
+ * nothing moving, no hand on the board and no greeting waiting.
+ *
+ * @param glass What holds the glass; NULL is never free.
+ * @return true when the glass is free.
+ */
+bool kgui_osrel_glass_free(const kgui_osrel_glass_t *glass);
+
+/**
  * @brief Whether the card may rise now.
  *
- * Only for a due offer, and only on the face awake, Apps or the settings
- * screen with nothing else on the glass: no card and none asked for by the
- * face's pill, no locked card, no write and no install being decided, no
- * factory reset, no parked glass, nothing moving, no hand on the board and
- * no greeting waiting.
+ * Only for a due offer, and only on a free glass (kgui_osrel_glass_free()).
  *
  * @param offer Where the offer stands.
  * @param glass What holds the glass; NULL never lets it rise.
@@ -241,20 +287,20 @@ bool kgui_osrel_offer_may_rise(kgui_osrel_offer_t offer, const kgui_osrel_glass_
 kgui_osrel_card_t kgui_osrel_card(bool linked, bool power);
 
 /**
- * @brief Write the card's second line: the version it offers.
- * @param version The newer version; NULL reads as "".
+ * @brief Write the card's title: kodeOS and the version it offers.
+ * @param version The version as it is to be said (kgui_dtext_version()); NULL or "" says only kodeOS.
  * @param out     Receives the words and a terminator.
  * @param size    Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits the longest version.
  */
-void kgui_osrel_card_version(const char *version, char *out, size_t size);
+void kgui_osrel_card_title(const char *version, char *out, size_t size);
 
 /**
- * @brief Write why the card's button is grey.
+ * @brief Write the card's body: that Update can install, or why it cannot.
  * @param card What the button can do.
- * @param out  Receives the words and a terminator; "" when it installs.
+ * @param out  Receives the words and a terminator.
  * @param size Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits every state.
  */
-void kgui_osrel_card_why(kgui_osrel_card_t card, char *out, size_t size);
+void kgui_osrel_card_body(kgui_osrel_card_t card, char *out, size_t size);
 
 #ifdef __cplusplus
 }

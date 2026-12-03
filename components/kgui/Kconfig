@@ -24,9 +24,24 @@ menu "kodeOS interface"
             is the latest kodeOS and whose `url` is the link of its `.kfw`;
             a 404 means no release is published. At most 79 characters.
 
-            Empty: kodeOS asks nobody, and the row offers the kodeos.bin of a
-            card alone. An `http://` service is for a bench: only then may
+            Empty: kodeOS asks nobody, and the row offers a kodeOS image on
+            the card alone. An `http://` service is for a bench: only then may
             the release be a plain link as well.
+
+    config KGUI_C5_UPDATE_URL
+        string "Where kodeOS asks which radio firmware it carries"
+        default "https://api.kode.diy/kodes/c5"
+        help
+            Asked, with `?kodeos=<this version>` and no authentication, only
+            when the C5's kode_c5 is older than the oldest this firmware
+            works with. Its answer has the shape of the kodeOS service's: a
+            `version`, the kode_c5 release this kodeOS carries, and a `url`,
+            the link of its signed image, which kodeOS then installs by
+            itself. A 404 means there is none to install. At most 56
+            characters.
+
+            Empty: kodeOS asks nobody. An `http://` service is for a bench:
+            only then may the image be a plain link as well.
 
     config KGUI_ASSETS_WAIT_MS
         int "How long the face waits for the pack at boot, ms"
@@ -39,5 +54,16 @@ menu "kodeOS interface"
             reads the internal FAT's pack without waiting for the card, in
             about 60 ms; a pack on the card is read once the card mounts, and
             wins then.
+
+    config KGUI_FAULT_REPORT
+        bool "The fault notice offers to send the fault's report"
+        depends on KODEOS_DUMP_HTTP
+        default y
+        help
+            With it, the notice kodeOS raises after a fault of its own offers
+            OK and Send when the fault left a core dump and the network
+            reaches the Kode channel, which names a link for reports: Send
+            hands the dump to AO_Net (CONFIG_KODEOS_DUMP_HTTP). Without it,
+            the notice rises with OK alone at once and waits for no network.
 
 endmenu

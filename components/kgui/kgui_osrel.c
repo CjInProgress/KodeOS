@@ -5,6 +5,8 @@
  */
 #include "kgui_osrel.h"
 
+#include "kapp_desc.h"   /* the chips an image header names */
+
 #include <stdio.h>
 #include <string.h>
 
@@ -280,6 +282,38 @@ bool kgui_osrel_newer(const char *latest, const char *running)
     return newer;
 }
 
+kgui_osrel_image_t kgui_osrel_image(const char *project, uint16_t chip, const char *own)
+{
+    kgui_osrel_image_t kind = KGUI_OSREL_IMAGE_APP;
+
+    if ( (uint16_t)KAPP_CHIP_ESP32C5 == chip )
+    {
+        kind = KGUI_OSREL_IMAGE_C5;
+    }
+    else if ( ((uint16_t)KAPP_CHIP_ESP32P4 == chip) && (NULL != project) && (NULL != own)
+              && ('\0' != own[0]) && (strcmp(project, own) == 0) )
+    {
+        kind = KGUI_OSREL_IMAGE_OS;
+    }
+    else
+    {
+        /* Nothing proves it is the system's: an app. */
+    }
+    return kind;
+}
+
+bool kgui_osrel_card_offer(const char *cand, const char *best, const char *running)
+{
+    bool offer = kgui_osrel_newer(cand, running);
+
+    if ( offer && (NULL != best) )
+    {
+        /* best was offered too, so it reads: only a higher one takes its place. */
+        offer = kgui_osrel_newer(cand, best);
+    }
+    return offer;
+}
+
 bool kgui_osrel_power_ok(uint8_t soc, bool vbus)
 {
     return vbus || ((uint8_t)KGUI_OSREL_MIN_PCT <= soc);
@@ -354,7 +388,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
     switch ( row )
     {
         case KGUI_OSREL_ROW_CARD: {
-            (void)snprintf(out, size, "kodeos.bin on the card");
+            (void)snprintf(out, size, "Update on the card");
             break;
         }
         case KGUI_OSREL_ROW_AVAILABLE: {
@@ -383,7 +417,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
         }
         case KGUI_OSREL_ROW_NONE:
         default: {
-            (void)snprintf(out, size, "No image on the card");
+            (void)snprintf(out, size, "No update on the card");
             break;
         }
     }
@@ -454,11 +488,11 @@ const char *kgui_osrel_offer_word(kgui_osrel_offer_t offer)
     return word;
 }
 
-bool kgui_osrel_offer_may_rise(kgui_osrel_offer_t offer, const kgui_osrel_glass_t *glass)
+bool kgui_osrel_glass_free(const kgui_osrel_glass_t *glass)
 {
-    bool may = false;
+    bool free_glass = false;
 
-    if ( (KGUI_OSREL_OFFER_DUE == offer) && (NULL != glass) )
+    if ( NULL != glass )
     {
         bool const free_screen = (KGUI_OSREL_SCREEN_FACE == glass->screen)
                                  || (KGUI_OSREL_SCREEN_APPS == glass->screen)
@@ -468,9 +502,14 @@ bool kgui_osrel_offer_may_rise(kgui_osrel_offer_t offer, const kgui_osrel_glass_
                           || glass->parked || glass->moving || glass->hand
                           || glass->greeting;
 
-        may = free_screen && (!held);
+        free_glass = free_screen && (!held);
     }
-    return may;
+    return free_glass;
+}
+
+bool kgui_osrel_offer_may_rise(kgui_osrel_offer_t offer, const kgui_osrel_glass_t *glass)
+{
+    return (KGUI_OSREL_OFFER_DUE == offer) && kgui_osrel_glass_free(glass);
 }
 
 kgui_osrel_card_t kgui_osrel_card(bool linked, bool power)
@@ -492,22 +531,23 @@ kgui_osrel_card_t kgui_osrel_card(bool linked, bool power)
     return card;
 }
 
-void kgui_osrel_card_version(const char *version, char *out, size_t size)
+void kgui_osrel_card_title(const char *version, char *out, size_t size)
 {
-    const char *ver = "";
-
     if ( (NULL == out) || (0U == size) )
     {
         return;
     }
-    if ( NULL != version )
+    if ( (NULL != version) && ('\0' != version[0]) )
     {
-        ver = version;
+        (void)snprintf(out, size, KGUI_OSREL_CARD_WORD " %s", version);
     }
-    (void)snprintf(out, size, "Version %s", ver);
+    else
+    {
+        (void)snprintf(out, size, "%s", KGUI_OSREL_CARD_WORD);
+    }
 }
 
-void kgui_osrel_card_why(kgui_osrel_card_t card, char *out, size_t size)
+void kgui_osrel_card_body(kgui_osrel_card_t card, char *out, size_t size)
 {
     if ( (NULL == out) || (0U == size) )
     {
@@ -519,11 +559,10 @@ void kgui_osrel_card_why(kgui_osrel_card_t card, char *out, size_t size)
     }
     else if ( KGUI_OSREL_CARD_CHARGE == card )
     {
-        (void)snprintf(out, size, "Charge to %u %% or\nplug in a cable.",
-                       (unsigned)KGUI_OSREL_MIN_PCT);
+        (void)snprintf(out, size, "Charge to %u%% or plug in.", (unsigned)KGUI_OSREL_MIN_PCT);
     }
     else
     {
-        out[0] = '\0';
+        (void)snprintf(out, size, "%s", KGUI_OSREL_CARD_READY_BODY);
     }
 }
