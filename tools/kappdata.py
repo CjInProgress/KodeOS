@@ -108,7 +108,10 @@ def to_k64(path, side=None):
     im = ImageOps.fit(Image.open(path).convert("RGBA"), (side, side), Image.LANCZOS)
     rgb = bytearray()
     alpha = bytearray()
-    for r, g, b, a in im.getdata():
+    # The raw RGBA bytes rather than getdata(), which Pillow 14 removes.
+    px = im.tobytes()
+    for i in range(0, len(px), 4):
+        r, g, b, a = px[i:i + 4]
         rgb += struct.pack("<H", ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
         alpha.append(a)
     return bytes(rgb + alpha)
